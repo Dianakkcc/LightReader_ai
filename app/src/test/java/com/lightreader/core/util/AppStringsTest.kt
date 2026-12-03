@@ -18,7 +18,7 @@ class AppStringsTest {
         AppStrings.initialize(ApplicationProvider.getApplicationContext())
         assertEquals("Books", ShelfKind.BOOK.displayName)
         assertEquals("Comics", ShelfKind.COMIC.displayName)
-        assertEquals("Ocean", AppPalette.BLUE.label)
+        assertEquals("Paper & ink", AppPalette.BLUE.label)
         assertEquals("Settings", AppStrings.get(R.string.settings_title))
         assertEquals("5 min ago", AppStrings.get(R.string.time_minutes_ago, 5))
     }
