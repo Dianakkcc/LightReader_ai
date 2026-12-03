@@ -89,12 +89,12 @@ internal fun PanelHeader(title: String, onClose: () -> Unit, modifier: Modifier 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
@@ -195,7 +195,7 @@ internal fun SearchPanel(
                 placeholder = { Text(AppStrings.get(R.string.ui_enter_keywords_73)) },
                 leadingIcon = { Icon(LocalAppIcons.current.search, contentDescription = null) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(3.dp),
             )
             when {
                 searching -> Row(
@@ -665,7 +665,7 @@ private fun FontPreview(settings: ReaderSettings) {
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(3.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -703,7 +703,7 @@ private fun FontSizeRow(value: Float, onChange: (Float) -> Unit) {
             IconButton(onClick = { onChange((value - 1f).coerceAtLeast(12f)) }) {
                 Icon(LocalAppIcons.current.remove, contentDescription = AppStrings.get(R.string.ui_decrease_font_size_112))
             }
-            Slider(
+            com.lightreader.ui.components.EditorialSlider(
                 value = draft.coerceIn(12f, 34f),
                 onValueChange = { draft = it },
                 onValueChangeFinished = { if (draft != value) onChange(draft) },
@@ -741,7 +741,7 @@ private fun SettingSlider(
                 style = MaterialTheme.typography.labelMedium,
             )
         }
-        Slider(
+        com.lightreader.ui.components.EditorialSlider(
             value = draft.coerceIn(range.start, range.endInclusive),
             onValueChange = { draft = it },
             onValueChangeFinished = { if (draft != value) onChange(draft) },

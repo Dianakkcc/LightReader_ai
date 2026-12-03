@@ -12,6 +12,8 @@ import androidx.room.PrimaryKey
 data class BookEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val uri: String,
+    val originalUri: String? = null,
+    val folderName: String? = null,
     val fileName: String,
     val title: String,
     val author: String?,
@@ -27,6 +29,9 @@ data class BookEntity(
     val progressPercent: Float,
     val lastLocationJson: String?,
 )
+
+@Entity(tableName = "folders")
+data class FolderEntity(@PrimaryKey val name: String)
 
 @Entity(tableName = "progress")
 data class ProgressEntity(

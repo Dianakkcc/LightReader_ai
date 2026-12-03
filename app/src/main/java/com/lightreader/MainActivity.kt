@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         requestFastestRefreshRate()
-        handleIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
             val density = LocalDensity.current
@@ -112,18 +112,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-        val uris: List<Uri> = when (intent.action) {
-            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
-            Intent.ACTION_SEND -> listOfNotNull(
-                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri,
-            )
-
-            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(
-                Intent.EXTRA_STREAM,
-            ) ?: emptyList()
-
-            else -> emptyList()
-        }
+        val uris = IncomingFiles.from(intent)
         if (uris.isNotEmpty()) {
             incoming.value = uris
         }

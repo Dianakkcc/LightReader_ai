@@ -53,7 +53,7 @@ class BackupSerializationTest {
         )
 
         val encoded = json.encodeToString(BackupFile.serializer(), backup)
-        assertTrue(encoded.contains("\"version\":1"))
+        assertTrue(encoded.contains("\"version\":2"))
         val decoded = json.decodeFromString(BackupFile.serializer(), encoded)
         assertEquals(backup, decoded)
     }

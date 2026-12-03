@@ -26,6 +26,12 @@ assert 'BuildConfig.DEBUG' in logs
 web = (root / 'app/src/main/java/com/lightreader/ui/reader/WebReaderView.kt').read_text(encoding='utf-8')
 assert 'runBlocking' not in web and 'withTimeoutOrNull' not in web
 assert '资源送达' not in web
-manifest = (root / 'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
-assert 'android.permission.INTERNET' not in manifest
+manifest = ET.parse(root / 'app/src/main/AndroidManifest.xml').getroot()
+android_name = '{http://schemas.android.com/apk/res/android}name'
+permissions = {entry.attrib[android_name] for entry in manifest.findall('uses-permission')}
+assert 'android.permission.INTERNET' in permissions, 'LAN sync requires INTERNET'
+assert 'android.permission.BLUETOOTH_CONNECT' in permissions, 'Bluetooth sync requires BLUETOOTH_CONNECT'
+assert 'setBlockNetworkLoads(true)' in web and 'setBlockNetworkLoads(false)' not in web, (
+    'The reader WebView must block network loads even when LAN sync is available'
+)
 print(f'Source checks passed; {len(resources[0])} matching bilingual string keys.')

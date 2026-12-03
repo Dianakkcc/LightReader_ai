@@ -112,6 +112,18 @@ class BookImporterTest {
         assertTrue("原文件必须保留", file.isFile)
     }
 
+    @Test fun `temporary input is copied and remains readable after original changes`() = runTest {
+        val file = createEpub()
+        val originalBytes = file.readBytes()
+        val uri = Uri.fromFile(file)
+        assertEquals(1, importer.import(listOf(uri)).imported)
+        val book = library.findByUri(uri.toString())!!
+        assertTrue(book.uri != uri.toString())
+        file.writeText("original is no longer accessible")
+        val copied = library.sourceOf(book).openInput(context).use { it.readBytes() }
+        org.junit.Assert.assertArrayEquals(originalBytes, copied)
+    }
+
     private fun createEpub(): File {
         val file = File.createTempFile("lightreader-import", ".epub")
         ZipOutputStream(file.outputStream()).use { zip ->

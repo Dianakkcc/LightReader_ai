@@ -16,7 +16,10 @@ import androidx.core.graphics.ColorUtils
  * dark variant that stay in the same family.
  */
 enum class AppPalette(val id: String, private val labelRes: Int) {
-    BLUE("blue", R.string.ui_ocean_245),
+    BLUE("blue", R.string.palette_classic),
+    DOPAMINE("dopamine", R.string.palette_dopamine),
+    MORANDI("morandi", R.string.palette_morandi),
+    ABYSS("abyss", R.string.palette_abyss),
     ROSE("rose", R.string.ui_rose_182),
     MINT("mint", R.string.ui_mint_183),
     LILAC("lilac", R.string.ui_lilac_185),
@@ -103,7 +106,10 @@ private fun ColorScheme.surfacesFrom(
 private fun Color.luminance(): Float = ColorUtils.calculateLuminance(toArgb()).toFloat()
 
 private fun seedOf(palette: AppPalette): PaletteSeed = when (palette) {
-    AppPalette.BLUE -> PaletteSeed(Color(0xFF3A6EA5), Color(0xFFF6F8FB))
+    AppPalette.BLUE -> PaletteSeed(Color(0xFF294653), Color(0xFFF7F3EB))
+    AppPalette.DOPAMINE -> PaletteSeed(Color(0xFF1673A5), Color(0xFFFFFCF5))
+    AppPalette.MORANDI -> PaletteSeed(Color(0xFF626F65), Color(0xFFF1EEE8))
+    AppPalette.ABYSS -> PaletteSeed(Color(0xFF16566A), Color(0xFFEDF3F4))
     AppPalette.ROSE -> PaletteSeed(Color(0xFFC2426B), Color(0xFFFDF5F7))
     AppPalette.MINT -> PaletteSeed(Color(0xFF2E8B72), Color(0xFFF3FAF7))
     AppPalette.LILAC -> PaletteSeed(Color(0xFF6E5AA8), Color(0xFFF7F5FC))
@@ -124,6 +130,7 @@ private fun hsl(color: Color, hue: Float = Float.NaN, saturation: Float = Float.
 
 /** Light or dark Material scheme derived from one accent + one paper tint. */
 internal fun appColorScheme(palette: AppPalette, dark: Boolean): ColorScheme {
+    if (palette in listOf(AppPalette.DOPAMINE, AppPalette.MORANDI, AppPalette.ABYSS)) return curatedScheme(palette, dark)
     val seed = seedOf(palette)
     val accent = seed.accent
     val paper = seed.paper
@@ -173,9 +180,9 @@ internal fun appColorScheme(palette: AppPalette, dark: Boolean): ColorScheme {
         onTertiary = hsl(accent, saturation = 0.30f, lightness = 0.14f),
         tertiaryContainer = hsl(accent, hue = hue(accent) - 26f, saturation = 0.24f, lightness = 0.30f),
         onTertiaryContainer = hsl(accent, hue = hue(accent) - 26f, saturation = 0.28f, lightness = 0.90f),
-        background = hsl(paper, saturation = 0.30f, lightness = 0.07f),
+        background = hsl(paper, saturation = 0.08f, lightness = 0.075f),
         onBackground = hsl(paper, saturation = 0.06f, lightness = 0.90f),
-        surface = hsl(paper, saturation = 0.26f, lightness = 0.10f),
+        surface = hsl(paper, saturation = 0.08f, lightness = 0.10f),
         onSurface = hsl(paper, saturation = 0.06f, lightness = 0.90f),
         surfaceVariant = hsl(paper, saturation = 0.18f, lightness = 0.17f),
         onSurfaceVariant = hsl(paper, saturation = 0.08f, lightness = 0.66f),
@@ -186,7 +193,7 @@ internal fun appColorScheme(palette: AppPalette, dark: Boolean): ColorScheme {
         errorContainer = AppErrorContainerDark,
         onErrorContainer = Color(0xFFF0DAD7),
     ).surfacesFrom(
-        canvas = hsl(paper, saturation = 0.30f, lightness = 0.07f),
+        canvas = hsl(paper, saturation = 0.08f, lightness = 0.075f),
         variant = hsl(paper, saturation = 0.18f, lightness = 0.17f),
         dark = true,
     )
@@ -422,4 +429,58 @@ fun readerPalette(theme: ReaderTheme): ReaderPalette = when (theme) {
         divider = Color(0x242C2529),
         isDark = false,
     )
+}
+
+
+/** Four complete art directions. The older IDs remain readable for existing installations. */
+val galleryPalettes = listOf(AppPalette.BLUE, AppPalette.DOPAMINE, AppPalette.MORANDI, AppPalette.ABYSS)
+val LocalAppPalette = androidx.compose.runtime.staticCompositionLocalOf { AppPalette.BLUE }
+
+fun paletteSwatches(palette: AppPalette): List<Color> = when (palette) {
+    AppPalette.DOPAMINE -> listOf(Color(0xFF78C9EF), Color(0xFFFFD86B), Color(0xFFFFAA78), Color(0xFF9DDFC5))
+    AppPalette.MORANDI -> listOf(Color(0xFF626F65), Color(0xFFB4BDAE), Color(0xFFCEB9B4), Color(0xFFAFBAC4))
+    AppPalette.ABYSS -> listOf(Color(0xFF16566A), Color(0xFFF1B94E), Color(0xFF81BFC5), Color(0xFFD9E5E7))
+    else -> listOf(Color(0xFF294653), Color(0xFFE8DAB8), Color(0xFF9E4D3F), Color(0xFFC9CFAD))
+}
+
+private fun curatedScheme(palette: AppPalette, dark: Boolean): ColorScheme {
+    val swatches = paletteSwatches(palette)
+    val canvas = if (dark) when(palette) {
+        AppPalette.DOPAMINE -> Color(0xFF17282D)
+        AppPalette.MORANDI -> Color(0xFF202523)
+        else -> Color(0xFF102B35)
+    } else seedOf(palette).paper
+    val ink = if (dark) Color(0xFFF3EEE7) else when(palette) {
+        AppPalette.DOPAMINE -> Color(0xFF273D45)
+        AppPalette.MORANDI -> Color(0xFF343B36)
+        else -> Color(0xFF123642)
+    }
+    val primary = if (dark) when(palette) {
+        AppPalette.DOPAMINE -> Color(0xFF91D4F3)
+        AppPalette.MORANDI -> Color(0xFFBECDBD)
+        else -> Color(0xFF91D4DF)
+    } else seedOf(palette).accent
+    val base = if(dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = primary, onPrimary = if(dark) canvas else Color.White,
+        primaryContainer = if(dark) lerp(canvas, swatches[0], .4f) else lerp(canvas, swatches[0], .13f),
+        onPrimaryContainer = ink,
+        secondary = if(dark) swatches[1] else when(palette) {
+            AppPalette.DOPAMINE -> Color(0xFF875600)
+            AppPalette.MORANDI -> Color(0xFF72635E)
+            else -> Color(0xFF865400)
+        },
+        secondaryContainer = if(dark) lerp(canvas, swatches[1], .24f) else swatches[1],
+        onSecondary = if(dark) canvas else Color.White, onSecondaryContainer = ink,
+        tertiary = if(dark) swatches[2] else when(palette) {
+            AppPalette.DOPAMINE -> Color(0xFFAE352C)
+            AppPalette.MORANDI -> Color(0xFF596E80)
+            else -> Color(0xFF296975)
+        },
+        onTertiary = if(dark) canvas else Color.White,
+        tertiaryContainer = if(dark) lerp(canvas, swatches[2], .22f) else swatches[2], onTertiaryContainer = ink,
+        onSurface = ink, onBackground = ink, onSurfaceVariant = lerp(ink, canvas, .23f),
+        outline = lerp(ink, canvas, .48f), outlineVariant = lerp(ink, canvas, .82f),
+        inverseSurface = ink, inverseOnSurface = canvas, inversePrimary = if(dark) swatches[0] else swatches[1],
+    ).surfacesFrom(canvas, lerp(canvas, ink, .065f), dark)
 }

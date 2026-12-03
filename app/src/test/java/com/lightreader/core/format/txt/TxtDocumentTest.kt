@@ -40,6 +40,29 @@ class TxtDocumentTest {
     }
 
     @Test
+    fun `reads every character when provisional sections cut a long gb18030 paragraph`() = runTest {
+        val text = "a" + "清晨𠀀河边".repeat(53_000)
+        val file = File.createTempFile("lightreader-gb18030-sections", ".txt")
+        file.writeBytes(text.toByteArray(Charset.forName("GB18030")))
+
+        val document = TxtDocument.open(context, DocumentSource.ofFile(file, "text/plain"))
+        try {
+            assertTrue(document.chapters.size >= 3)
+            // First access out of order, then verify that all cuts preserve the entire paragraph.
+            val middle = document.loadChapter(1).text
+            assertTrue('\uFFFD' !in middle)
+            val readBack = buildString {
+                for (chapter in document.chapters) {
+                    append(document.loadChapter(chapter.index).text.removeSuffix("\n"))
+                }
+            }
+            assertTrue("Provisional sections must preserve every character in order", text == readBack)
+        } finally {
+            document.close()
+        }
+    }
+
+    @Test
     fun `builds chapter index from headings`() = runTest {
         val text = buildString {
             append("第一章 开端\n")

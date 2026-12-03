@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -74,12 +75,16 @@ import com.lightreader.ui.theme.LocalAppIcons
 fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
+    onOpenNearbySync: () -> Unit,
 ) {
     val viewModel: SettingsViewModel = viewModel(
         factory = viewModelFactory { initializer { SettingsViewModel(container) } },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    val settingsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(section) { settingsList.scrollToItem(0) }
     var showFontManager by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
 
@@ -107,6 +112,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
+            Column {
             TopAppBar(
                 title = { Text(if (showFontManager) AppStrings.get(R.string.settings_font_manager) else AppStrings.get(R.string.settings_title)) },
                 navigationIcon = {
@@ -115,6 +121,11 @@ fun SettingsScreen(
                     }
                 },
             )
+            if (!showFontManager) androidx.compose.foundation.lazy.LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
+                val tabs = listOf(R.string.gallery_appearance, R.string.gallery_reading, R.string.settings_library, R.string.gallery_data, R.string.settings_about)
+                items(tabs.size) { i -> com.lightreader.ui.components.AppChip(label = AppStrings.get(tabs[i]), selected = section == i, onClick = { section = i }, modifier = Modifier.padding(end = 8.dp)) }
+            }
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -134,14 +145,18 @@ fun SettingsScreen(
         }
 
         LazyColumn(
+            state = settingsList,
             modifier = Modifier
+                .testTag("settingsList")
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            item(key = "setting1") {
-                SectionTitle(AppStrings.get(R.string.settings_reading))
+            item(key = "intro-$section") { com.lightreader.ui.components.GalleryHeading(
+                AppStrings.get(R.string.gallery_settings_title), AppStrings.get(R.string.gallery_settings_caption), Modifier.padding(horizontal = 20.dp)) }
+            if (section == 0) item(key = "setting1") {
+                SectionTitle(AppStrings.get(R.string.gallery_appearance))
             }
-            item(key = "setting2") {
+            if (section == 0) item(key = "setting2") {
                 ChipGroup(
                     label = AppStrings.get(R.string.ui_app_theme_168),
                     options = listOf(
@@ -153,46 +168,25 @@ fun SettingsScreen(
                     onSelect = viewModel::setThemeMode,
                 )
             }
-            item(key = "setting3") {
-                ChipGroup(
-                    label = AppStrings.get(R.string.ui_color_palette_172),
-                    options = com.lightreader.ui.theme.AppPalette.entries.map { it to it.label },
-                    selected = state.appPalette,
-                    onSelect = viewModel::setPalette,
-                )
+            if (section == 0) item(key = "themeGallery") {
+                ThemeGallery(selected = state.appPalette, onSelect = viewModel::setPalette)
             }
-            item(key = "setting4") {
-                ChipGroup(
-                    label = AppStrings.get(R.string.ui_library_background_173),
-                    options = com.lightreader.ui.theme.BackgroundTone.entries.map { it to it.label },
-                    selected = state.appBackground,
-                    onSelect = viewModel::setBackground,
-                )
-            }
-            item(key = "setting5") {
-                ChipGroup(
-                    label = AppStrings.get(R.string.ui_visual_style_174),
-                    options = com.lightreader.ui.theme.ThemeStyle.entries.map { it to it.label },
-                    selected = state.appStyle,
-                    onSelect = viewModel::setStyle,
-                )
-            }
-            item(key = "setting6") {
+            if (section == 1) item(key = "setting6") {
                 CommitSlider(AppStrings.get(R.string.ui_default_font_size_175), state.reader.fontSizeSp, 12f..34f, { "${it.toInt()} sp" }) {
                     value -> viewModel.updateReader { it.copy(fontSizeSp = value) }
                 }
             }
-            item(key = "setting7") {
+            if (section == 1) item(key = "setting7") {
                 CommitSlider(AppStrings.get(R.string.ui_default_line_spacing_176), state.reader.lineHeightMultiplier, 1.1f..2.6f, { "%.1f".format(it) }) {
                     value -> viewModel.updateReader { it.copy(lineHeightMultiplier = value) }
                 }
             }
-            item(key = "setting8") {
+            if (section == 1) item(key = "setting8") {
                 CommitSlider(AppStrings.get(R.string.ui_default_margins_177), state.reader.marginDp.toFloat(), 8f..48f, { "${it.toInt()} dp" }) {
                     value -> viewModel.updateReader { it.copy(marginDp = value.toInt()) }
                 }
             }
-            item(key = "setting9") {
+            if (section == 1) item(key = "setting9") {
                 ChipGroup(
                     label = AppStrings.get(R.string.ui_default_paper_theme_178),
                     options = listOf(
@@ -214,7 +208,7 @@ fun SettingsScreen(
                     onSelect = { theme -> viewModel.updateReader { it.copy(theme = theme) } },
                 )
             }
-            item(key = "setting10") {
+            if (section == 1) item(key = "setting10") {
                 ChipGroup(
                     label = AppStrings.get(R.string.settings_reading_mode),
                     options = listOf(
@@ -225,7 +219,7 @@ fun SettingsScreen(
                     onSelect = { mode -> viewModel.updateReader { it.copy(readingMode = mode) } },
                 )
             }
-            item(key = "setting11") {
+            if (section == 1) item(key = "setting11") {
                 ChipGroup(
                     label = AppStrings.get(R.string.ui_first_line_indent_89),
                     options = listOf(
@@ -237,7 +231,7 @@ fun SettingsScreen(
                     onSelect = { mode -> viewModel.updateReader { it.copy(indentMode = mode) } },
                 )
             }
-            item(key = "setting12") {
+            if (section == 1) item(key = "setting12") {
                 SwitchRow(
                     title = AppStrings.get(R.string.ui_use_serif_font_193),
                     subtitle = AppStrings.get(R.string.ui_use_a_serif_face_instead_of_the_default_system_f_194),
@@ -245,7 +239,7 @@ fun SettingsScreen(
                     onChange = { value -> viewModel.updateReader { it.copy(useSerif = value) } },
                 )
             }
-            item(key = "setting13") {
+            if (section == 1) item(key = "setting13") {
                 SwitchRow(
                     title = AppStrings.get(R.string.settings_dual_page),
                     subtitle = AppStrings.get(R.string.ui_display_two_pdf_or_image_pages_side_by_side_on_t_195),
@@ -253,7 +247,7 @@ fun SettingsScreen(
                     onChange = { value -> viewModel.updateReader { it.copy(dualPage = value) } },
                 )
             }
-            item(key = "setting14") {
+            if (section == 1) item(key = "setting14") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.settings_font_manager)) },
                     supportingContent = {
@@ -266,13 +260,13 @@ fun SettingsScreen(
                 )
 
             }
-            item(key = "setting15") {
+            if (section == 1) item(key = "setting15") {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             }
-            item(key = "setting16") {
+            if (section == 2) item(key = "setting16") {
                 SectionTitle(AppStrings.get(R.string.settings_library))
             }
-            item(key = "setting17") {
+            if (section == 2) item(key = "setting17") {
                 ChipGroup(
                     label = AppStrings.get(R.string.settings_default_layout),
                     options = listOf(
@@ -283,7 +277,7 @@ fun SettingsScreen(
                     onSelect = { layout -> viewModel.updateLibrary { it.copy(layout = layout) } },
                 )
             }
-            item(key = "setting18") {
+            if (section == 2) item(key = "setting18") {
                 ChipGroup(
                     label = AppStrings.get(R.string.ui_default_sort_order_199),
                     options = listOf(
@@ -295,7 +289,7 @@ fun SettingsScreen(
                     onSelect = { sort -> viewModel.updateLibrary { it.copy(sort = sort) } },
                 )
             }
-            item(key = "setting19") {
+            if (section == 2) item(key = "setting19") {
                 ChipGroup(
                     label = AppStrings.get(R.string.ui_books_per_row_200),
                     options = listOf(0 to AppStrings.get(R.string.ui_auto_90)) + (2..6).map { it to AppStrings.get(R.string.ui_items_201, it) },
@@ -303,7 +297,7 @@ fun SettingsScreen(
                     onSelect = { count -> viewModel.updateLibrary { it.copy(gridColumns = count) } },
                 )
             }
-            item(key = "setting20") {
+            if (section == 2) item(key = "setting20") {
                 ChipGroup(
                     label = AppStrings.get(R.string.ui_comics_per_row_202),
                     options = listOf(0 to AppStrings.get(R.string.ui_auto_90)) + (2..6).map { it to AppStrings.get(R.string.ui_items_201, it) },
@@ -311,14 +305,14 @@ fun SettingsScreen(
                     onSelect = { count -> viewModel.updateLibrary { it.copy(comicGridColumns = count) } },
                 )
             }
-            item(key = "setting21") {
+            if (section == 2) item(key = "setting21") {
                 SwitchRow(
                     title = AppStrings.get(R.string.settings_show_author),
                     checked = state.library.showAuthor,
                     onChange = { value -> viewModel.updateLibrary { it.copy(showAuthor = value) } },
                 )
             }
-            item(key = "setting22") {
+            if (section == 2) item(key = "setting22") {
                 SwitchRow(
                     title = AppStrings.get(R.string.settings_show_progress),
                     checked = state.library.showProgress,
@@ -326,13 +320,13 @@ fun SettingsScreen(
                 )
 
             }
-            item(key = "setting23") {
+            if (section == 2) item(key = "setting23") {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             }
-            item(key = "setting24") {
+            if (section == 3) item(key = "setting24") {
                 SectionTitle(AppStrings.get(R.string.settings_data))
             }
-            item(key = "setting25") {
+            if (section == 3) item(key = "setting25") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.settings_clear_cache)) },
                     supportingContent = {
@@ -344,7 +338,7 @@ fun SettingsScreen(
                     modifier = Modifier.clickable { viewModel.clearCache() },
                 )
             }
-            item(key = "setting26") {
+            if (section == 3) item(key = "setting26") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.settings_clear_history)) },
                     supportingContent = {
@@ -353,7 +347,16 @@ fun SettingsScreen(
                     modifier = Modifier.clickable { viewModel.clearHistory() },
                 )
             }
-            item(key = "setting27") {
+            if (section == 3) item(key = "nearbySync") {
+                ListItem(
+                    headlineContent = { Text(AppStrings.get(R.string.nearby_sync_title)) },
+                    supportingContent = {
+                        Text(AppStrings.get(R.string.nearby_sync_summary), style = MaterialTheme.typography.bodySmall)
+                    },
+                    modifier = Modifier.clickable(onClick = onOpenNearbySync),
+                )
+            }
+            if (section == 3) item(key = "setting27") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.settings_export)) },
                     supportingContent = {
@@ -364,7 +367,7 @@ fun SettingsScreen(
                     },
                 )
             }
-            item(key = "setting28") {
+            if (section == 3) item(key = "setting28") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.settings_import)) },
                     supportingContent = {
@@ -374,13 +377,13 @@ fun SettingsScreen(
                 )
 
             }
-            item(key = "setting29") {
+            if (section == 3) item(key = "setting29") {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             }
-            item(key = "setting30") {
+            if (section == 4) item(key = "setting30") {
                 SectionTitle(AppStrings.get(R.string.settings_about))
             }
-            item(key = "setting31") {
+            if (section == 4) item(key = "setting31") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.settings_version)) },
                     supportingContent = {
@@ -391,7 +394,7 @@ fun SettingsScreen(
                     },
                 )
             }
-            item(key = "setting32") {
+            if (section == 4) item(key = "setting32") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.ui_display_refresh_rate_216)) },
                     supportingContent = {
@@ -402,7 +405,7 @@ fun SettingsScreen(
                     },
                 )
             }
-            item(key = "setting33") {
+            if (section == 4) item(key = "setting33") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.ui_privacy_217)) },
                     supportingContent = {
@@ -413,7 +416,7 @@ fun SettingsScreen(
                     },
                 )
             }
-            item(key = "setting34") {
+            if (section == 4) item(key = "setting34") {
                 ListItem(
                     headlineContent = { Text(AppStrings.get(R.string.ui_licenses_and_notices_162)) },
                     supportingContent = {
@@ -425,7 +428,7 @@ fun SettingsScreen(
                     modifier = Modifier.clickable { showLicenses = true },
                 )
             }
-            item(key = "setting35") {
+            if (section == 4) item(key = "setting35") {
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -584,9 +587,9 @@ private fun displayRefreshLabel(): String {
 private fun SectionTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 12.dp),
     )
 }
 
@@ -604,7 +607,7 @@ private fun CommitSlider(
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(valueLabel(draft), style = MaterialTheme.typography.labelMedium)
         }
-        androidx.compose.material3.Slider(
+        com.lightreader.ui.components.EditorialSlider(
             value = draft,
             onValueChange = { draft = it },
             onValueChangeFinished = { if (draft != value) onCommit(draft) },

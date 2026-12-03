@@ -9,6 +9,7 @@ import com.lightreader.core.model.ReadingLocation
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -45,6 +46,34 @@ class BackupRestoreTest {
             mimeType = null, fileSize = 1, coverPath = null, addedAt = 1, lastOpenedAt = null,
             progressPercent = 0f, lastLocationJson = null),
     )
+
+    @Test fun `folders survive backup restore and old backups preserve grouping`() = runTest {
+        val id = insert("content://books/a", "a.epub")
+        repository.applyBackup(BackupFile(folders = listOf("空文件夹"), books = listOf(backup("content://books/a", "a.epub").copy(folderName = "小说"))))
+        assertEquals("小说", database.bookDao().find(id)!!.folderName)
+        assertEquals(setOf("空文件夹", "小说"), database.folderDao().observeAll().first().map { it.name }.toSet())
+        repository.applyBackup(BackupFile(version = 1, books = listOf(backup("content://books/a", "a.epub"))))
+        assertEquals("小说", database.bookDao().find(id)!!.folderName)
+    }
+
+    @Test fun `batch move rename and dissolve retain books and progress`() = runTest {
+        val a = insert("content://books/a", "a.epub")
+        val b = insert("content://books/b", "b.epub")
+        val folders = database.folderDao()
+        folders.insert(com.lightreader.core.data.db.FolderEntity("小说"))
+        database.bookDao().moveToFolder(listOf(a, b), "小说")
+        database.bookDao().updateProgressSummary(a, 0.6f, "progress")
+        assertTrue(folders.rename("小说", "收藏"))
+        assertEquals("收藏", database.bookDao().find(a)!!.folderName)
+        assertEquals("收藏", database.bookDao().find(b)!!.folderName)
+        folders.insert(com.lightreader.core.data.db.FolderEntity("已存在"))
+        assertFalse(folders.rename("收藏", "已存在"))
+        folders.dissolve("收藏")
+        assertNull(database.bookDao().find(a)!!.folderName)
+        assertNull(database.bookDao().find(b)!!.folderName)
+        assertEquals(0.6f, database.bookDao().find(a)!!.progressPercent)
+        assertEquals(2, database.bookDao().count())
+    }
 
     private fun backup(uri: String, name: String) = BackupBook(uri = uri, fileName = name,
         title = name, format = "epub", progress = ReadingLocation(percentage = 0.5f))

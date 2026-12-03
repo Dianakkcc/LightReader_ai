@@ -29,10 +29,19 @@ class ReaderEngineTest {
         window.innerWidth = 400;
         window.innerHeight = 700;
         window.addEventListener = function () {};
-        window.setTimeout = function (fn) { timeouts.push(fn); return timeouts.length; };
-        window.clearTimeout = function () {};
-        window.requestAnimationFrame = function (fn) { timeouts.push(fn); return 1; };
-        window.cancelAnimationFrame = function () {};
+        var nextTimerId = 0;
+        var cancelledTimers = {};
+        window.setTimeout = function (fn) {
+          var id = ++nextTimerId;
+          timeouts.push(function () {
+            if (!cancelledTimers[id]) fn();
+            delete cancelledTimers[id];
+          });
+          return id;
+        };
+        window.clearTimeout = function (id) { cancelledTimers[id] = true; };
+        window.requestAnimationFrame = window.setTimeout;
+        window.cancelAnimationFrame = window.clearTimeout;
 
         var NodeFilter = { SHOW_TEXT: 4 };
 
@@ -196,9 +205,11 @@ class ReaderEngineTest {
             body = """
                 var out = [];
                 pump();
-                for (var i = 0; i < 8; i++) LrReader.nextPage();
-                // Let the "one more turn" nudge settle back onto the last page.
-                pump();
+                for (var i = 0; i < 8; i++) {
+                  LrReader.nextPage();
+                  // A reader reaches the chapter edge after the incoming page has settled.
+                  pump();
+                }
                 out.push('page=' + LrReader.metrics().page);
                 out.push('transform=' + LrReader.metrics().transform);
                 out.push('endCalls=' + window.__end);
@@ -239,8 +250,16 @@ class ReaderEngineTest {
             body = """
                 var out = [];
                 pump();
+                var now = 1000;
+                Date.now = function () { return now; };
                 view.dispatch('touchstart', touchEvent(320, 300));
+                view.dispatch('touchmove', touchEvent(265, 305));
+                pump();
+                var first = LrReader.metrics().transform;
+                now += 500;
                 view.dispatch('touchmove', touchEvent(140, 305));
+                pump();
+                out.push('follows=' + (LrReader.metrics().transform !== first));
                 view.dispatch('touchend', touchEvent(140, 305));
                 out.push('forward=' + LrReader.metrics().page);
                 view.dispatch('touchstart', touchEvent(120, 300));
@@ -255,7 +274,7 @@ class ReaderEngineTest {
             """.trimIndent(),
         )
 
-        assertEquals("forward=1|back=0|small=0", result)
+        assertEquals("follows=true|forward=1|back=0|small=0", result)
     }
 
     @Test
@@ -305,6 +324,7 @@ class ReaderEngineTest {
                 // A small tug only reveals part of the label.
                 view.dispatch('touchstart', touchEvent(200, 600));
                 view.dispatch('touchmove', touchEvent(200, 560));
+                pump();
                 out.push('partial=' + window.__end);
                 out.push('partialLabel=' + (edgeNext.textContent.indexOf('下一章') >= 0 ? 'yes' : 'no'));
                 var partway = parseFloat(edgeNext.style.opacity || '0');
@@ -313,9 +333,12 @@ class ReaderEngineTest {
                 pump();
                 out.push('released=' + window.__end);
                 out.push('hidden=' + (parseFloat(edgeNext.style.opacity || '0') === 0 ? 'yes' : 'no'));
-                // Pulling the whole 76px label into view is the deliberate confirmation.
+                // The whole title is visible while held. Releasing confirms the transition.
                 view.dispatch('touchstart', touchEvent(200, 700));
-                view.dispatch('touchmove', touchEvent(200, 610));
+                view.dispatch('touchmove', touchEvent(200, 560));
+                pump();
+                out.push('armed=' + edgeNext.style.opacity + '/' + window.__end);
+                view.dispatch('touchend', touchEvent(200, 560));
                 pump();
                 out.push('full=' + window.__end);
                 return out.join('|');
@@ -323,7 +346,7 @@ class ReaderEngineTest {
         )
 
         assertEquals(
-            "partial=0|partialLabel=yes|partiallyRevealed=yes|released=0|hidden=yes|full=1",
+            "partial=0|partialLabel=yes|partiallyRevealed=yes|released=0|hidden=yes|armed=1/0|full=1",
             result,
         )
     }
@@ -342,7 +365,8 @@ class ReaderEngineTest {
                 view.dispatch('scroll', {});
                 pump();
                 view.dispatch('touchstart', touchEvent(200, 700));
-                view.dispatch('touchmove', touchEvent(200, 610));
+                view.dispatch('touchmove', touchEvent(200, 560));
+                view.dispatch('touchend', touchEvent(200, 560));
                 pump();
                 out.push('end=' + window.__end);
                 // Switching chapter rebuilds the whole document in the host, which costs a few
@@ -371,6 +395,8 @@ class ReaderEngineTest {
                 view.scrollTop = 0;
                 view.dispatch('touchstart', touchEvent(200, 500));
                 view.dispatch('touchmove', touchEvent(200, 540));
+                pump();
+                out.push('fromTop=' + (edgePrev.style.transform.indexOf(', -') > 0));
                 out.push('partial=' + window.__start);
                 out.push('partialLabel=' + (edgePrev.textContent.indexOf('上一章') >= 0 ? 'yes' : 'no'));
                 var partway = parseFloat(edgePrev.style.opacity || '0');
@@ -379,7 +405,8 @@ class ReaderEngineTest {
                 pump();
                 out.push('released=' + window.__start);
                 view.dispatch('touchstart', touchEvent(200, 400));
-                view.dispatch('touchmove', touchEvent(200, 500));
+                view.dispatch('touchmove', touchEvent(200, 530));
+                view.dispatch('touchend', touchEvent(200, 530));
                 pump();
                 out.push('full=' + window.__start);
                 return out.join('|');
@@ -388,7 +415,59 @@ class ReaderEngineTest {
         )
 
         assertEquals(
-            "partial=0|partialLabel=yes|partiallyRevealed=yes|released=0|full=1",
+            "fromTop=true|partial=0|partialLabel=yes|partiallyRevealed=yes|released=0|full=1",
+            result,
+        )
+    }
+
+    @Test
+    fun `scroll distance before the boundary does not count and a fully revealed title can retreat`() {
+        val result = runEngine(
+            paged = false,
+            supportsColumns = false,
+            contentExtent = 400,
+            viewScrollHeight = 1400,
+            body = """
+                var out = [];
+                pump();
+                view.scrollTop = 540;
+                view.dispatch('touchstart', touchEvent(200, 600));
+                view.scrollTop = 700;
+                view.dispatch('touchmove', touchEvent(200, 425));
+                pump();
+                out.push('atEdge=' + (parseFloat(edgeNext.style.opacity) < 0.2));
+                view.dispatch('touchmove', touchEvent(200, 300));
+                pump();
+                var fullyPulled = content.style.transform;
+                out.push('fullyPulled=' + (edgeNext.style.opacity === '1' && window.__end === 0));
+                view.dispatch('touchmove', touchEvent(200, 318));
+                pump();
+                out.push('earlyRetreat=' + (parseFloat(edgeNext.style.opacity) < 1));
+                view.dispatch('touchmove', touchEvent(200, 392));
+                pump();
+                var shown = parseFloat(edgeNext.style.opacity);
+                out.push('followsBack=' + (shown > 0 && shown < 1 && content.style.transform !== fullyPulled));
+                view.dispatch('touchend', touchEvent(200, 392));
+                pump();
+                out.push('retreat=' + (edgeNext.style.opacity === '0' && window.__end === 0));
+                out.push('animated=' + (edgeNext.style.transition.indexOf('transform') >= 0 &&
+                    content.style.transition.indexOf('transform') >= 0));
+                view.dispatch('touchstart', touchEvent(200, 600));
+                view.dispatch('touchmove', touchEvent(200, 450));
+                view.dispatch('touchcancel', {});
+                pump();
+                out.push('cancel=' + (edgeNext.style.opacity === '0' && window.__end === 0));
+                view.dispatch('touchstart', touchEvent(200, 600));
+                view.dispatch('touchmove', touchEvent(200, 450));
+                view.dispatch('touchend', touchEvent(200, 450));
+                pump();
+                out.push('confirmed=' + window.__end);
+                return out.join('|');
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            "atEdge=true|fullyPulled=true|earlyRetreat=true|followsBack=true|retreat=true|animated=true|cancel=true|confirmed=1",
             result,
         )
     }
@@ -486,6 +565,7 @@ class ReaderEngineTest {
                 var onPage = LrReader.metrics().transform;
                 view.dispatch('touchstart', touchEvent(50, 300));
                 view.dispatch('touchmove', touchEvent(200, 300));
+                pump();
                 var mid = LrReader.metrics().transform;
                 LrReader.cancelGesture();
                 out.push('mid=' + (mid !== onPage ? 'dragged' : 'same'));
@@ -567,7 +647,9 @@ class ReaderEngineTest {
                 view.dispatch('touchstart', touchEvent(200, 600));
                 view.dispatch('touchmove', touchEvent(200, 560));
                 out.push('early=' + window.__end);
-                view.dispatch('touchmove', touchEvent(200, 500));
+                view.dispatch('touchmove', touchEvent(200, 488));
+                view.dispatch('touchend', touchEvent(200, 488));
+                pump();
                 out.push('afterPull=' + window.__end);
                 return out.join('|');
             """.trimIndent(),

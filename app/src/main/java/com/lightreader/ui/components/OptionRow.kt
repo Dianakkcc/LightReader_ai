@@ -36,13 +36,13 @@ fun <T> OptionRow(
     modifier: Modifier = Modifier,
     horizontalPadding: Int = 16,
 ) {
-    Column(modifier = modifier.padding(vertical = 6.dp)) {
+    Column(modifier = modifier.padding(vertical = 10.dp)) {
         if (!label.isNullOrBlank()) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = horizontalPadding.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = horizontalPadding.dp, bottom = 8.dp),
             )
         }
         Row(
@@ -81,12 +81,12 @@ fun AppChip(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(5.dp),
         colors = FilterChipDefaults.filterChipColors(
             containerColor = MaterialTheme.colorScheme.surface,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
         ),
         modifier = modifier,
     )

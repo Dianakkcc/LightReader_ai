@@ -20,6 +20,7 @@ class BookWorkspace(context: Context) {
     val cacheRoot: File get() = File(app.cacheDir, "books").ensure()
     val coversDir: File get() = File(app.filesDir, "covers").ensure()
     val fontsDir: File get() = File(app.filesDir, "fonts").ensure()
+    internal val nearbyBooksDir: File get() = File(app.filesDir, "nearby-books").ensure()
     val exportDir: File get() = File(app.filesDir, "export").ensure()
     val pdfCacheDir: File get() = File(app.cacheDir, "pdf").ensure()
 

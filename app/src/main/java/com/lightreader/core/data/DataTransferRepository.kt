@@ -88,6 +88,7 @@ class DataTransferRepository(
                     author = book.author,
                     format = book.format,
                     shelfKind = book.shelfKind,
+                    folderName = book.folderName,
                     progress = progress,
                     bookmarks = bookmarks,
                 ),
@@ -97,11 +98,15 @@ class DataTransferRepository(
         return BackupFile(
             exportedAt = System.currentTimeMillis(),
             books = entries,
+            folders = database.folderDao().observeAll().first().map { it.name },
             settings = settingsStore.current().toBackup(),
         )
     }
 
     internal suspend fun applyBackup(backup: BackupFile): RestoreStats {
+        backup.folders.filter { it.isNotBlank() }.forEach {
+            database.folderDao().insert(com.lightreader.core.data.db.FolderEntity(it))
+        }
         var matched = 0
         var bookmarks = 0
         // Read once: URI matching is exact; filename fallback must be unambiguous.
@@ -112,6 +117,11 @@ class DataTransferRepository(
             val book = byUri[entry.uri] ?: byFileName[entry.fileName]?.singleOrNull()
             if (book != null) {
                 matched++
+                if (backup.version >= 2) {
+                    val folder = entry.folderName?.takeIf { it.isNotBlank() }
+                    folder?.let { database.folderDao().insert(com.lightreader.core.data.db.FolderEntity(it)) }
+                    database.bookDao().moveToFolder(listOf(book.id), folder)
+                }
                 entry.shelfKind?.let { kind ->
                     database.bookDao().updateShelfKind(book.id, ShelfKind.fromId(kind).id)
                 }

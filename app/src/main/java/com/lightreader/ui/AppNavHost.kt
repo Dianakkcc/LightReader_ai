@@ -15,11 +15,13 @@ import com.lightreader.AppContainer
 import com.lightreader.ui.library.LibraryScreen
 import com.lightreader.ui.reader.ReaderScreen
 import com.lightreader.ui.settings.SettingsScreen
+import com.lightreader.ui.settings.NearbySyncScreen
 
 private object Routes {
     const val LIBRARY = "library"
     const val READER = "reader"
     const val SETTINGS = "settings"
+    const val NEARBY = "nearby_sync"
 }
 
 @Composable
@@ -44,7 +46,16 @@ fun AppNavHost(
             val result = runCatching { container.libraryRepository.import(uris) }.getOrNull()
             // A book that is already on the shelf counts as "opened" too: the file manager should
             // never feel like nothing happened just because the import was a duplicate.
-            val opened = uris.size == 1 || (result?.imported ?: 0) > 0
+            withContext(Dispatchers.Main) {
+                val message = when {
+                    result == null -> com.lightreader.core.util.AppStrings.get(com.lightreader.R.string.share_failed, "I/O")
+                    result.failures.isNotEmpty() -> com.lightreader.core.util.AppStrings.get(com.lightreader.R.string.share_failed, result.failures.first().message)
+                    result.imported > 0 -> com.lightreader.core.util.AppStrings.get(com.lightreader.R.string.share_done, result.imported)
+                    else -> null
+                }
+                message?.let { android.widget.Toast.makeText(container.applicationContext, it, android.widget.Toast.LENGTH_LONG).show() }
+            }
+            val opened = uris.size == 1
             if (opened) {
                 val target = uris.firstNotNullOfOrNull { uri ->
                     container.libraryRepository.findByUri(uri.toString())
@@ -81,7 +92,11 @@ fun AppNavHost(
             SettingsScreen(
                 container = container,
                 onBack = { navController.popBackStack() },
+                onOpenNearbySync = { navController.navigate(Routes.NEARBY) },
             )
+        }
+        composable(Routes.NEARBY) {
+            NearbySyncScreen(container) { navController.popBackStack() }
         }
     }
 }

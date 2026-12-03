@@ -93,7 +93,7 @@ ViewModel 不碰 Android View，UI 不直接访问数据库或 zip。
    `ReaderScriptDeclarationTest` 会静态扫描并拦截。
 3. 引擎只做**几何**：分页、翻页动画、位置换算、章末/章首手势。任何业务（进度、下一章是谁）
    都在 Kotlin 侧，页面永远不决定"跳到哪一章"。
-4. 页面资源全部走虚拟主机 `https://reader.local/`；应用**没有 INTERNET 权限**，
+4. 页面资源全部走虚拟主机 `https://reader.local/`；阅读 WebView 禁止真实网络请求，
    `shouldInterceptRequest` 是唯一出口（`epub/`、`media/`、`font/`、`brand/` 四条前缀）。
 
 ## 四、线程与生命周期

@@ -87,6 +87,9 @@ class ReaderViewModel(
         val hasNextChapter: Boolean = false,
         /** Comic archives read as one continuous vertical flow of pages, not page by page. */
         val isComicFlow: Boolean = false,
+        val comicZoom: Float = 1f,
+        val comicScroll: Int = 0,
+        val comicJumpToken: Int = 0,
         /** First page of every chapter: separators in the comic flow and entries in the contents. */
         val comicChapterAtPage: Map<Int, String> = emptyMap(),
     ) {
@@ -111,6 +114,8 @@ class ReaderViewModel(
     private var lastReportedOffset: Int = 0
     private var lastLocationLogAt: Long = 0L
     private var lastSaved: ReadingLocation = ReadingLocation()
+    private var comicScrollPosition = 0
+    private var comicScale = 1f
     private var saveJob: Job? = null
     private var searchJob: Job? = null
     private var indexJob: Job? = null
@@ -291,6 +296,8 @@ class ReaderViewModel(
         // The shelf decides how a fixed layout document is read: comic archives always flow, and
         // anything the reader filed under 漫画 (a PDF of scans, a folder of images) flows too.
         val asComicFlow = comic != null || _state.value.book?.shelfKind == ShelfKind.COMIC
+        comicScrollPosition = progress.scrollY.coerceAtLeast(0)
+        comicScale = progress.zoom.takeIf { it.isFinite() }?.coerceIn(1f, 4f) ?: 1f
         _state.update {
             it.copy(
                 kind = DocumentKind.FIXED,
@@ -300,6 +307,8 @@ class ReaderViewModel(
                 chapters = opened.chapters,
                 toc = opened.toc,
                 isComicFlow = asComicFlow,
+                comicZoom = progress.zoom.takeIf { it.isFinite() }?.coerceIn(1f, 4f) ?: 1f,
+                comicScroll = progress.scrollY.coerceAtLeast(0),
                 comicChapterAtPage = when {
                     comic != null -> comic.toc.associate { it.chapterIndex to it.title }
                     // A PDF outline doubles as the chapter separators of the flow.
@@ -533,13 +542,27 @@ class ReaderViewModel(
         goToChapter(previous, offset = Int.MAX_VALUE)
     }
 
+    fun onComicPosition(page: Int, scroll: Int, zoom: Float) {
+        // 页内像素变化只进入保存链路，不让整张阅读界面每滚动一像素都重组。
+        comicScrollPosition = scroll
+        comicScale = zoom
+        _state.update {
+            if (it.pageIndex == page) it else it.copy(pageIndex = page,
+                percentage = (page + 1f) / it.pageCount.coerceAtLeast(1))
+        }
+        scheduleSave()
+    }
+
     fun goToPage(index: Int) {
         val pageCount = _state.value.pageCount
         if (pageCount <= 0) return
         val target = index.coerceIn(0, pageCount - 1)
+        comicScrollPosition = 0
         _state.update {
             it.copy(
                 pageIndex = target,
+                comicScroll = 0,
+                comicJumpToken = if (it.isComicFlow) it.comicJumpToken + 1 else it.comicJumpToken,
                 percentage = (target + 1f) / pageCount,
             )
         }
@@ -580,7 +603,8 @@ class ReaderViewModel(
                 chapterIndex = 0,
                 charOffset = 0,
                 pageIndex = current.pageIndex,
-                zoom = 1f,
+                zoom = if (current.isComicFlow) comicScale else 1f,
+                scrollY = if (current.isComicFlow) comicScrollPosition else 0,
                 percentage = current.percentage,
                 pageCount = current.pageCount,
             )

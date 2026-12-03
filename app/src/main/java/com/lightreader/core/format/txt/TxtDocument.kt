@@ -23,8 +23,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.util.concurrent.ConcurrentSkipListMap
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -49,6 +51,7 @@ class TxtDocument private constructor(
         val end: Long,
         val title: String,
         val level: Int,
+        val needsAlignment: Boolean = false,
     ) {
         val byteLength: Long get() = (end - start).coerceAtLeast(1L)
     }
@@ -57,6 +60,7 @@ class TxtDocument private constructor(
     override val metadata: DocumentMetadata = DocumentMetadata(title = defaultTitle(source))
 
     private var sections: List<Section> = initialSections
+    private val alignedCuts = ConcurrentSkipListMap<Long, Long>()
 
     @Volatile
     private var indexed = false
@@ -73,8 +77,9 @@ class TxtDocument private constructor(
 
     override suspend fun loadChapter(index: Int): ChapterContent = withContext(Dispatchers.IO) {
         val section = sections.getOrNull(index) ?: sections.first()
-        val length = (section.end - section.start).coerceAtLeast(0L)
-        val bytes = if (length == 0L) ByteArray(0) else readRange(section.start, length)
+        val start = if (section.needsAlignment) alignBoundary(section.start) else section.start
+        val end = if (section.needsAlignment) alignBoundary(section.end) else section.end
+        val bytes = readRangeSync(start, end - start)
         val blocks = TxtBlocks.parse(decode(bytes))
         ChapterContent(
             index = index,
@@ -182,7 +187,7 @@ class TxtDocument private constructor(
                 var part = 1
                 while (start < end) {
                     val tentative = (start + CHUNK_BYTES).coerceAtMost(end)
-                    val stop = if (tentative >= end) end else alignBoundary(tentative)
+                    val stop = if (tentative >= end) end else alignBoundary(tentative, start)
                     val title = if (part == 1) mark.title else "${mark.title}（续 $part）"
                     sections.add(Section(start, stop, title, mark.level))
                     start = stop
@@ -193,29 +198,62 @@ class TxtDocument private constructor(
         return sections.ifEmpty { null }
     }
 
-    /** Moves a byte offset onto the next character boundary of the detected charset. */
-    private fun alignBoundary(offset: Long): Long {
-        val relative = offset - bomLength
-        if (charset == Charsets.UTF_16LE || charset == Charsets.UTF_16BE) {
-            return if (relative % 2L == 0L) offset else offset + 1
-        }
-        return runCatching {
-            val window = readRangeSync(offset, 4)
-            if (window.isEmpty()) return@runCatching offset
-            val previous = readRangeSync(offset - 1, 1).firstOrNull()?.toInt()?.and(0xFF) ?: 0
-            if (charset == Charsets.UTF_8) {
-                var shift = 0
-                while (shift < window.size && window[shift].toInt() and 0xC0 == 0x80) shift++
+    /** Resolves a provisional byte offset without splitting a character between sections. */
+    private fun alignBoundary(offset: Long, knownStart: Long = bomLength): Long {
+        if (offset <= bomLength || offset >= bomLength + dataSize) return offset
+        return when (charset.name()) {
+            "UTF-8" -> {
+                val window = readRangeSync(offset, 4)
+                val shift = window.takeWhile { it.toInt() and 0xC0 == 0x80 }.size
                 offset + shift
-            } else {
-                val candidate = window[0].toInt() and 0xFF
-                if (previous >= 0x81 && candidate in 0x40..0xFE) offset + 1 else offset
             }
-        }.getOrDefault(offset)
+            "UTF-16LE", "UTF-16BE" -> {
+                val aligned = offset + (offset - bomLength) % 2
+                val unit = readRangeSync(aligned, 2)
+                val high = if (charset == Charsets.UTF_16LE) 1 else 0
+                if (unit.size == 2 && unit[high].toInt() and 0xFC == 0xDC) aligned + 2 else aligned
+            }
+            "UTF-32LE", "UTF-32BE" -> offset - (offset - bomLength) % 4
+            "GB18030", "Big5" -> alignedCuts.computeIfAbsent(offset) {
+                alignLegacyBoundary(it, maxOf(knownStart, alignedCuts.lowerEntry(it)?.value ?: bomLength))
+            }
+            else -> offset
+        }
     }
 
-    private suspend fun readRange(start: Long, length: Long): ByteArray =
-        withContext(Dispatchers.IO) { readRangeSync(start, length) }
+    private fun alignLegacyBoundary(offset: Long, knownStart: Long): Long {
+        val lookback = maxOf(knownStart, offset - ALIGN_LOOKBACK_BYTES)
+        val tail = readRangeSync(lookback, offset - lookback)
+        // LF cannot occur inside GB18030 or Big5 characters. Start just after a nearby LF,
+        // or resume at a known boundary if a very long line spans several sections.
+        val newline = tail.indexOfLast { it == NEW_LINE }
+        val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        if (newline >= 0 || lookback == knownStart) {
+            val start = newline + 1
+            val bytes = ByteBuffer.wrap(tail, start, tail.size - start)
+            decoder.decode(bytes, CharBuffer.allocate(tail.size), false)
+            return offset - bytes.remaining()
+        }
+
+        val bytes = ByteBuffer.allocate(SCAN_CHUNK_BYTES)
+        val chars = CharBuffer.allocate(bytes.capacity())
+        openAt(knownStart).use { stream ->
+            var remaining = offset - knownStart
+            while (remaining > 0) {
+                val count = stream.read(bytes.array(), bytes.position(), minOf(remaining, bytes.remaining().toLong()).toInt())
+                if (count <= 0) break
+                bytes.position(bytes.position() + count)
+                remaining -= count
+                bytes.flip()
+                decoder.decode(bytes, chars, false)
+                chars.clear()
+                bytes.compact()
+            }
+            return offset - remaining - bytes.position()
+        }
+    }
 
     private fun readRangeSync(start: Long, length: Long): ByteArray {
         if (length <= 0) return ByteArray(0)
@@ -266,7 +304,7 @@ class TxtDocument private constructor(
         private const val CHUNK_BYTES = 256 * 1024
         private const val MAX_SECTION_BYTES = 1024 * 1024
         private const val SCAN_CHUNK_BYTES = 64 * 1024
-        private const val SAMPLE_BYTES = 64 * 1024
+        private const val ALIGN_LOOKBACK_BYTES = 4 * 1024L
         private const val MAX_HEADING_BYTES = 160
         private const val NEW_LINE: Byte = 0x0A
 
@@ -276,16 +314,7 @@ class TxtDocument private constructor(
         suspend fun open(context: Context, source: DocumentSource): TxtDocument =
             withContext(Dispatchers.IO) {
                 val appContext = context.applicationContext
-                val detection = source.openInput(appContext).use { input ->
-                    val sample = ByteArray(SAMPLE_BYTES)
-                    var read = 0
-                    while (read < SAMPLE_BYTES) {
-                        val count = input.read(sample, read, SAMPLE_BYTES - read)
-                        if (count <= 0) break
-                        read += count
-                    }
-                    EncodingDetector.detect(if (read == SAMPLE_BYTES) sample else sample.copyOf(read))
-                }
+                val detection = source.openInput(appContext).use(EncodingDetector::detectPrefix)
                 val bom = detection.bomLength.toLong()
                 val size = if (source.sizeBytes > 0) source.sizeBytes else measure(context, source)
                 val dataSize = (size - bom).coerceAtLeast(0L)
@@ -316,7 +345,7 @@ class TxtDocument private constructor(
             val end = bom + dataSize
             while (start < end) {
                 val stop = (start + CHUNK_BYTES).coerceAtMost(end)
-                sections.add(Section(start, stop, "第 $index 节", 0))
+                sections.add(Section(start, stop, "第 $index 节", 0, needsAlignment = true))
                 start = stop
                 index++
             }

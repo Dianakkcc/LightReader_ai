@@ -55,7 +55,7 @@ class ReaderScriptDeclarationTest {
 
     @Test
     fun `engine declares the variables used by the scroll mode`() {
-        listOf("shortChapter", "pullThreshold", "pull", "pulling", "ready", "hasNext").forEach { name ->
+        listOf("shortChapter", "pullThreshold", "scrollGesture", "dragFrame", "ready", "hasNext").forEach { name ->
             assertTrue("缺少声明：$name", script.contains("var $name"))
         }
     }

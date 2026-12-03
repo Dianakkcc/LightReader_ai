@@ -40,7 +40,8 @@ import org.robolectric.annotation.Config
 class LibraryShelfTest {
 
     private val owned = TestViewModels()
-    private val dispatcher = UnconfinedTestDispatcher()
+    // 数据库/DataStore 使用真实 IO 线程；避免主调度器任务滞留在虚拟时钟队列。
+    private val dispatcher = Dispatchers.Unconfined
     private lateinit var container: AppContainer
     private lateinit var preferences: TestPreferenceStore
 

@@ -2,6 +2,7 @@ package com.lightreader.core.data
 
 import android.content.Context
 import android.net.Uri
+import java.io.File
 import com.lightreader.core.data.db.BookDao
 import com.lightreader.core.data.db.BookEntity
 import com.lightreader.core.data.db.BookmarkDao
@@ -62,7 +63,11 @@ class LibraryRepository(
      * when the document provider refuses - the UI then tells the user to delete it elsewhere.
      */
     suspend fun deleteLocalFile(book: Book): Boolean {
-        val deleted = importer.deleteLocalFile(book.uri)
+        val uri = Uri.parse(book.uri)
+        val file = uri.path?.takeIf { uri.scheme == "file" }?.let(::File)
+        val downloaded = file != null && file.parentFile == workspace.nearbyBooksDir &&
+            file.name.length == 64 && file.name.all { it in '0'..'9' || it in 'a'..'f' }
+        val deleted = if (downloaded) file?.delete() == true else importer.deleteLocalFile(book.uri)
         Logs.d("删除本地文件 ${book.fileName} → $deleted")
         if (deleted) removeFromShelf(book)
         return deleted
@@ -80,6 +85,7 @@ class LibraryRepository(
     private fun BookEntity.toBook(): Book = Book(
         id = id,
         uri = uri,
+        folderName = folderName,
         fileName = fileName,
         title = title,
         author = author,

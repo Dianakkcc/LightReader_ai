@@ -27,6 +27,8 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         val importing: Boolean = false,
         val books: List<Book> = emptyList(),
         val query: String = "",
+        val folders: List<String> = emptyList(),
+        val selectedFolder: String? = null,
         val sort: LibrarySort = LibrarySort.RECENT,
         val formatFilter: BookFormat? = null,
         /** Which shelf is on screen: 书籍 or 漫画. */
@@ -51,7 +53,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         val filtered: List<Book>
             get() {
                 val needle = query.trim()
-                var list = shelfBooks
+                var list = shelfBooks.filter { selectedFolder == null || it.folderName.orEmpty() == selectedFolder }
                 if (needle.isNotEmpty()) {
                     list = list.filter { book ->
                         book.title.contains(needle, ignoreCase = true) ||
@@ -85,6 +87,11 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
+            container.database.folderDao().observeAll().collect { folders ->
+                _state.update { it.copy(folders = folders.map { folder -> folder.name }) }
+            }
+        }
+        viewModelScope.launch {
             container.libraryRepository.observeBooks().collect { books ->
                 _state.update { it.copy(books = books, loading = false) }
             }
@@ -106,6 +113,35 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
             }
+        }
+    }
+
+    fun selectFolder(name: String?) = _state.update { it.copy(selectedFolder = name) }
+
+    fun saveFolder(oldName: String?, rawName: String) {
+        val name = rawName.trim()
+        if (name.isEmpty() || name.length > 60) return
+        viewModelScope.launch {
+            val success = if (oldName == null) {
+                container.database.folderDao().insert(com.lightreader.core.data.db.FolderEntity(name)) != -1L
+            } else container.database.folderDao().rename(oldName, name)
+            _state.update {
+                if (success) it.copy(selectedFolder = name)
+                else it.copy(message = AppStrings.get(R.string.folder_exists))
+            }
+        }
+    }
+
+    fun moveBooks(ids: List<Long>, folder: String?) {
+        viewModelScope.launch {
+            container.database.bookDao().moveToFolder(ids, folder)
+        }
+    }
+
+    fun dissolveFolder(name: String) {
+        viewModelScope.launch {
+            container.database.folderDao().dissolve(name)
+            _state.update { it.copy(selectedFolder = null) }
         }
     }
 

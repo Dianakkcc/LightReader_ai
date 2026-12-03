@@ -3,9 +3,8 @@ package com.lightreader.core.util
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
+import java.nio.CharBuffer
 import java.nio.charset.Charset
-import java.nio.charset.CharsetDecoder
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
@@ -26,17 +25,18 @@ object EncodingDetector {
         val bom = detectBom(bytes)
         if (bom != null) return bom
 
-        val sample = if (bytes.size > SAMPLE_SIZE) bytes.copyOf(SAMPLE_SIZE) else bytes
-        utf16WithoutBom(sample)?.let { return Detection(it, 0) }
-        if (isValidUtf8(sample)) {
+        val sample = ByteBuffer.wrap(bytes, 0, minOf(bytes.size, SAMPLE_SIZE))
+        val isComplete = bytes.size <= SAMPLE_SIZE
+        utf16WithoutBom(bytes)?.let { return Detection(it, 0) }
+        if (decodeSample(sample, StandardCharsets.UTF_8, isComplete) != null) {
             return Detection(StandardCharsets.UTF_8, 0)
         }
 
-        // Legacy encodings: compare how plausible each decoding looks and keep the best one.
-        var best: Charset = UTF8
+        var best = fallback
         var bestScore = Double.NEGATIVE_INFINITY
         for ((charset, weight) in candidates) {
-            val score = scoreDecoding(sample, charset) * weight
+            val text = decodeSample(sample, charset, isComplete) ?: continue
+            val score = scoreDecoding(text) * weight
             if (score > bestScore) {
                 bestScore = score
                 best = charset
@@ -45,19 +45,24 @@ object EncodingDetector {
         return Detection(best, 0)
     }
 
-    /** Detects the charset and returns a stream positioned right after the BOM (if any). */
-    fun detectStream(stream: InputStream): Pair<Charset, InputStream> {
-        val buffered = if (stream is BufferedInputStream) stream else BufferedInputStream(stream, SAMPLE_SIZE)
-        buffered.mark(SAMPLE_SIZE)
-        val sample = ByteArray(SAMPLE_SIZE)
+    /** Read one extra byte to distinguish a truncated sample from the end of a short file. */
+    fun detectPrefix(stream: InputStream): Detection {
+        val sample = ByteArray(SAMPLE_SIZE + 1)
         var read = 0
-        while (read < SAMPLE_SIZE) {
-            val count = buffered.read(sample, read, SAMPLE_SIZE - read)
+        while (read < sample.size) {
+            val count = stream.read(sample, read, sample.size - read)
             if (count <= 0) break
             read += count
         }
+        return detect(if (read == sample.size) sample else sample.copyOf(read))
+    }
+
+    /** Detects the charset and returns a stream positioned right after the BOM (if any). */
+    fun detectStream(stream: InputStream): Pair<Charset, InputStream> {
+        val buffered = if (stream is BufferedInputStream) stream else BufferedInputStream(stream, SAMPLE_SIZE + 1)
+        buffered.mark(SAMPLE_SIZE + 1)
+        val detection = detectPrefix(buffered)
         buffered.reset()
-        val detection = detect(if (read == SAMPLE_SIZE) sample else sample.copyOf(read))
         if (detection.bomLength > 0) {
             buffered.skip(detection.bomLength.toLong())
         }
@@ -122,36 +127,20 @@ object EncodingDetector {
         }
     }
 
-    fun isValidUtf8(sample: ByteArray): Boolean {
-        if (sample.isEmpty()) return true
-        // A sample cut out of a larger file may end in the middle of a multi byte character,
-        // so up to three trailing bytes are allowed to be incomplete. Everything before that
-        // still has to decode cleanly.
-        for (dropped in 0..3) {
-            if (dropped >= sample.size) break
-            val slice = if (dropped == 0) sample else sample.copyOf(sample.size - dropped)
-            val decoder = StandardCharsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-            try {
-                decoder.decode(ByteBuffer.wrap(slice))
-                return true
-            } catch (_: CharacterCodingException) {
-                // try again with one more byte removed
-            }
-        }
-        return false
-    }
-
-    private fun scoreDecoding(sample: ByteArray, charset: Charset): Double {
-        val decoder: CharsetDecoder = charset.newDecoder()
+    private fun decodeSample(sample: ByteBuffer, charset: Charset, isComplete: Boolean): CharBuffer? {
+        val decoder = charset.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-        val text = try {
-            decoder.decode(ByteBuffer.wrap(sample)).toString()
-        } catch (_: CharacterCodingException) {
-            return -1.0
-        }
+        val output = CharBuffer.allocate(sample.remaining())
+        // UNDERFLOW can leave an incomplete final character when sampling a larger file.
+        // Malformed bytes inside the sample still disqualify this charset.
+        val result = decoder.decode(sample.duplicate(), output, isComplete)
+        if (result.isError || (isComplete && decoder.flush(output).isError)) return null
+        output.flip()
+        return output
+    }
+
+    private fun scoreDecoding(text: CharSequence): Double {
         var score = 0.0
         for (char in text) {
             score += when {
@@ -168,14 +157,14 @@ object EncodingDetector {
         return score
     }
 
-    private val UTF8: Charset = StandardCharsets.UTF_8
+    private val fallback: Charset = Charset.forName("windows-1252")
 
     private val candidates: List<Pair<Charset, Double>> = listOf(
         Charset.forName("GB18030") to 1.0,
         Charset.forName("Big5") to 1.0,
         StandardCharsets.UTF_16LE to 0.92,
         StandardCharsets.UTF_16BE to 0.92,
-        Charset.forName("windows-1252") to 0.5,
+        fallback to 0.5,
     )
 
     private const val UTF16_NUL_THRESHOLD = 0.25

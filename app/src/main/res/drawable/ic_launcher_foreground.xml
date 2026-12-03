@@ -4,11 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- open book glyph -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M30,32.5C36.5,30.4 43.6,30.4 50,33.2C50.6,33.5 51,34.1 51,34.8L51,74.6C51,75.8 49.7,76.6 48.6,76C43.2,73.2 36.6,72.9 30,74.9C28.8,75.3 27.6,74.4 27.6,73.1L27.6,35.4C27.6,34.4 28.2,33.4 30,32.5Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M78,32.5C71.5,30.4 64.4,30.4 58,33.2C57.4,33.5 57,34.1 57,34.8L57,74.6C57,75.8 58.3,76.6 59.4,76C64.8,73.2 71.4,72.9 78,74.9C79.2,75.3 80.4,74.4 80.4,73.1L80.4,35.4C80.4,34.4 79.8,33.4 78,32.5Z" />
+    <!-- An open volume beneath a rising sun; all strokes stay inside the adaptive safe zone. -->
+    <path android:fillColor="#E8DAB8" android:pathData="M48,33a6,6 0,1 0,12 0a6,6 0,1 0,-12 0" />
+    <path android:fillColor="#00000000" android:strokeColor="#F7F3EB" android:strokeWidth="2"
+        android:strokeLineJoin="round" android:pathData="M31,43Q43,40 54,49Q65,40 77,43L77,70Q64,68 54,77Q44,68 31,70Z M54,49L54,77 M36,49Q44,48 49,53 M36,56Q44,55 49,60 M36,63Q44,62 49,67 M59,53Q65,48 72,49 M59,60Q65,55 72,56 M59,67Q65,62 72,63" />
 </vector>

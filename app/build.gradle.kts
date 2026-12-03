@@ -19,8 +19,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // 每次发布同时递增这两项，版本历史见根目录 CHANGELOG.md。
-        versionCode = 35
-        versionName = "2.9.0"
+        versionCode = 41
+        versionName = "2.12.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

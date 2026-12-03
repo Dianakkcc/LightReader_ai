@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 data class Book(
     val id: Long,
     val uri: String,
+    val folderName: String? = null,
     val fileName: String,
     val title: String,
     val author: String?,

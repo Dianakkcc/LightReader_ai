@@ -20,9 +20,10 @@ data class BackupFile(
     val exportedAt: Long = 0L,
     val books: List<BackupBook> = emptyList(),
     val settings: BackupSettings? = null,
+    val folders: List<String> = emptyList(),
 ) {
     companion object {
-        const val CURRENT_VERSION = 1
+        const val CURRENT_VERSION = 2
     }
 }
 
@@ -35,6 +36,7 @@ data class BackupBook(
     val format: String,
     /** Shelf of the entry ("book" / "comic"); absent in backups written before v2.6. */
     val shelfKind: String? = null,
+    val folderName: String? = null,
     val progress: ReadingLocation? = null,
     val bookmarks: List<BackupBookmark> = emptyList(),
 )

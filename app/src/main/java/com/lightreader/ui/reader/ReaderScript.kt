@@ -75,7 +75,10 @@ object ReaderScript {
           var CHAPTER = $chapterIndex;
           var H_PAD = $horizontalPaddingPx;
           var V_PAD = $verticalPaddingPx;
-          var PULL_THRESHOLD = 72;
+          var PULL_THRESHOLD = 112;
+          var TURN_MS = 230;
+          var RELEASE_MS = 220;
+          var MOTION_CURVE = ' cubic-bezier(0.2, 0.72, 0.25, 1)';
           /** How close to the end still counts as "at the end"; fractional layout needs slack. */
           var BOTTOM_SLACK = 8;
           var NEXT_TITLE = '${escapeJs(nextChapterTitle.orEmpty())}';
@@ -101,6 +104,7 @@ object ReaderScript {
           var page = 0;
           var pendingOffset = $initialOffset;
           var lastSentOffset = -1;
+          var lastSentPage = -1;
           var endReported = false;
           var startReported = false;
           var textIndex = [];
@@ -114,8 +118,8 @@ object ReaderScript {
           var settleTimer = null;
           var gesture = null;
           var scrollGesture = null;
-          var pull = 0;
-          var pulling = false;
+          var dragFrame = null;
+          var handingOver = false;
           /**
            * When the reader turns past the last page this holds the time of the prompt. The first
            * attempt only *asks* ("one more turn to continue"); the chapter changes on the second,
@@ -125,8 +129,6 @@ object ReaderScript {
           var endPromptAt = 0;
           var startPromptAt = 0;
           var END_PROMPT_WINDOW = 6000;
-          /** How far the finger has to reveal the edge label before the chapter changes. */
-          var EDGE_REVEAL = 1;
 
           function viewportWidth() {
             var rect = view.getBoundingClientRect();
@@ -194,7 +196,8 @@ object ReaderScript {
             baseViewStyles();
             view.style.overflowY = 'auto';
             view.style.overflowX = 'hidden';
-            view.style.webkitOverflowScrolling = 'touch';
+            view.style.overscrollBehaviorY = 'none';
+            view.style.touchAction = 'auto';
             content.style.transition = 'none';
             content.style.transform = 'none';
             content.classList.remove('lr-turning');
@@ -217,6 +220,7 @@ object ReaderScript {
             baseViewStyles();
             view.style.overflowY = 'hidden';
             view.style.overflowX = 'hidden';
+            view.style.touchAction = 'pan-y';
             content.style.transition = 'none';
 
             var width = viewportWidth();
@@ -326,7 +330,7 @@ object ReaderScript {
               shortChapter = view.scrollHeight <= viewportHeight() + 4;
               // Kept for the metrics: a short chapter is one that simply cannot scroll. There is no
               // passive prompt any more - the reader pulls the chapter label in by hand.
-              pullThreshold = shortChapter ? 40 : 52;
+              pullThreshold = shortChapter ? 100 : PULL_THRESHOLD;
               ready = true;
               return true;
             }
@@ -355,22 +359,29 @@ object ReaderScript {
             return true;
           }
 
+          function translatePage(pixels) {
+            content.style.transform = 'translate3d(' + (-Math.round(pixels * 1000) / 1000) + 'px, 0px, 0px)';
+          }
+
+          function stopSettling() {
+            if (settleTimer !== null) window.clearTimeout(settleTimer);
+            settleTimer = null;
+          }
+
           function applyPosition(pixels, animate) {
             if (!paged) {
               view.scrollTop = pixels;
               return;
             }
-            // The composited layer is only promoted while the page is actually moving: a chapter
-            // laid out in columns can be several screens wide, and keeping that as a permanent
-            // GPU texture is what makes phones stutter.
+            stopSettling();
             if (animate) {
               content.classList.add('lr-turning');
-              content.style.transition = 'transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1)';
+              content.style.transition = 'transform ' + TURN_MS + 'ms' + MOTION_CURVE;
             } else {
-              content.classList.remove('lr-turning');
               content.style.transition = 'none';
+              content.classList.remove('lr-turning');
             }
-            content.style.transform = 'translate3d(' + (-Math.round(pixels * 1000) / 1000) + 'px, 0px, 0px)';
+            translatePage(pixels);
           }
 
           function pageTop(index) {
@@ -378,25 +389,42 @@ object ReaderScript {
           }
 
           function goToPage(index, animate) {
-            page = Math.max(0, Math.min(pages - 1, index));
-            applyPosition(pageTop(page), animate !== false);
-            if (animate !== false) scheduleSettle();
-            report();
+            if (handingOver) return;
+            var target = Math.max(0, Math.min(pages - 1, index));
+            if (target !== page && (endPromptAt || startPromptAt)) {
+              endPromptAt = 0;
+              startPromptAt = 0;
+              hideEdges();
+            }
+            page = target;
+            applyPosition(pageTop(page), animate);
+            if (animate) scheduleSettle();
+            else report();
           }
 
           function scheduleSettle() {
-            if (settleTimer) window.clearTimeout(settleTimer);
+            stopSettling();
             settleTimer = window.setTimeout(function () {
               settleTimer = null;
               content.classList.remove('lr-turning');
-              if (paged) applyPosition(pageTop(page), false);
-            }, 330);
+              report();
+            }, TURN_MS + 35);
           }
 
-          function snapBack() {
-            content.style.transition = 'transform 200ms ease-out';
-            content.style.transform = paged ? 'translate3d(0px, 0px, 0px)' : 'none';
-            if (paged) applyPosition(pageTop(page), false);
+          // Sample a running turn once, when a new swipe claims it. Starting from the visible
+          // position keeps a fast second gesture from jumping to the previous animation's target.
+          function interruptTurn() {
+            var position = pageTop(page);
+            var transform = window.getComputedStyle(content).transform;
+            if (transform && transform.indexOf('matrix') === 0) {
+              var values = transform.slice(transform.indexOf('(') + 1, -1).split(',');
+              var x = Number(values[values.length === 16 ? 12 : 4]);
+              if (isFinite(x)) position = -x;
+            }
+            stopSettling();
+            content.classList.add('lr-turning');
+            content.style.transition = 'none';
+            return position;
           }
 
           // ------------------------------------------------------------ position
@@ -439,10 +467,11 @@ object ReaderScript {
           }
 
           function report() {
-            if (!ready) return;
+            if (!ready || handingOver || settleTimer !== null || (gesture && gesture.moved)) return;
             var offset = currentOffset();
-            if (Math.abs(offset - lastSentOffset) < 6 && lastSentOffset >= 0) return;
+            if (page === lastSentPage && Math.abs(offset - lastSentOffset) < 6 && lastSentOffset >= 0) return;
             lastSentOffset = offset;
+            lastSentPage = page;
             if (window.LrBridge) {
               var fraction = Math.max(0, Math.min(1, offset / totalChars));
               LrBridge.onLocation(CHAPTER, offset, fraction, pages, page);
@@ -501,27 +530,13 @@ object ReaderScript {
 
           // ------------------------------------------------------------ chapter edges
 
-          /**
-           * Both chapter boundaries work the same way: the label of the chapter that is coming
-           * slides in from the edge the reader is pulling towards, and the chapter only changes
-           * once that label is *completely* revealed - a deliberate, visible gesture instead of a
-           * popup prompt.
-           */
-          function edgeHeight(edge) {
-            var height = edge ? edge.offsetHeight : 0;
-            return height > 0 ? height : 84;
-          }
-
-          function edgeProgress(amount, edge) {
-            return Math.max(0, Math.min(1, amount / edgeHeight(edge)));
-          }
-
-          /** [progress] 0 hides the banner behind its edge, 1 has it fully on screen. */
+          /** Slide the title in from its own edge, at the same pace as the resisted pull. */
           function applyEdge(edge, progress) {
             if (!edge) return;
             var clamped = Math.max(0, Math.min(1, progress || 0));
-            edge.style.opacity = String(clamped <= 0 ? 0 : Math.min(1, clamped * 1.35));
-            edge.style.transform = 'translate3d(0, ' + ((1 - clamped) * 100) + '%, 0)';
+            var direction = edge === edgePrev ? -1 : 1;
+            edge.style.opacity = String(clamped);
+            edge.style.transform = 'translate3d(0, ' + (direction * (1 - clamped) * 100) + '%, 0)';
           }
 
           function hideEdges() {
@@ -529,29 +544,35 @@ object ReaderScript {
             applyEdge(edgePrev, 0);
           }
 
-          /**
-           * Hands the chapter over. The host answers by rebuilding the page and reloading the
-           * document, which costs a few frames; fading the page out over ~110ms hides that reload
-           * instead of letting the reader see a freeze. The new page fades back in through the
-           * `lr-enter` animation in the stylesheet.
-           */
-          function handOver(edge, report) {
-            gesture = null;
-            scrollGesture = null;
-            pulling = false;
-            pull = 0;
+          function edgeMotion(edge, duration) {
+            if (!edge) return;
+            edge.style.transition = duration
+              ? 'transform ' + duration + 'ms' + MOTION_CURVE + ', opacity ' + duration + 'ms ease-out'
+              : 'none';
+          }
+
+          function handOver(edge, reportBoundary) {
+            if (handingOver) return;
+            handingOver = true;
+            stopSettling();
+            if (edge === edgeNext && !hasNext) {
+              // The background TXT index can still discover the next chapter. Ask the host
+              // without fading out when we have no visible target to hand over to.
+              reportBoundary();
+              handingOver = false;
+              return;
+            }
             endPromptAt = 0;
             startPromptAt = 0;
-            applyEdge(edgeNext, edge === edgePrev ? 0 : 1);
-            applyEdge(edgePrev, edge === edgePrev ? 1 : 0);
-            content.classList.remove('lr-turning');
-            content.style.transition = 'opacity 110ms linear';
+            edgeMotion(edge, 100);
+            applyEdge(edge, 1);
+            content.style.transition = 'opacity 100ms ease-out';
             content.style.opacity = '0';
-            report();
+            window.setTimeout(reportBoundary, 105);
           }
 
           function reportEdge(stage, progress) {
-            diag(stage, 'p=' + Math.round((progress || 0) * 100) / 100 + ' h=' + edgeHeight(edgeNext));
+            diag(stage, 'p=' + Math.round((progress || 0) * 100) / 100);
           }
 
           /**
@@ -569,12 +590,10 @@ object ReaderScript {
             reportEdge('prompt-next', 1);
             if (stride > 0) {
               var target = -(Math.round((pageTop(page) + stride * 0.08) * 100) / 100);
-              content.classList.add('lr-turning');
-              content.style.transition = 'transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1)';
-              content.style.transform = 'translate3d(' + target + 'px, 0px, 0px)';
+              applyPosition(-target, true);
               window.setTimeout(function () {
-                if (endPromptAt > 0) applyPosition(pageTop(page), true);
-              }, 240);
+                if (!handingOver && endPromptAt > 0 && !gesture) goToPage(page, true);
+              }, TURN_MS);
             }
             window.setTimeout(function () {
               if (endPromptAt > 0 && Date.now() - endPromptAt >= END_PROMPT_WINDOW) {
@@ -596,12 +615,10 @@ object ReaderScript {
             reportEdge('prompt-previous', 1);
             if (stride > 0) {
               var target = Math.round((pageTop(page) - stride * 0.08) * 100) / 100;
-              content.classList.add('lr-turning');
-              content.style.transition = 'transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1)';
-              content.style.transform = 'translate3d(' + target + 'px, 0px, 0px)';
+              applyPosition(-target, true);
               window.setTimeout(function () {
-                if (startPromptAt > 0) applyPosition(pageTop(page), true);
-              }, 240);
+                if (!handingOver && startPromptAt > 0 && !gesture) goToPage(page, true);
+              }, TURN_MS);
             }
             window.setTimeout(function () {
               if (startPromptAt > 0 && Date.now() - startPromptAt >= END_PROMPT_WINDOW) {
@@ -614,7 +631,7 @@ object ReaderScript {
           // ------------------------------------------------------------ navigation
 
           function nextPage() {
-            if (!ready) return;
+            if (!ready || handingOver) return;
             if (!paged) {
               view.scrollBy({ top: viewportHeight() * 0.92, behavior: 'smooth' });
               return;
@@ -628,7 +645,7 @@ object ReaderScript {
           }
 
           function prevPage() {
-            if (!ready) return;
+            if (!ready || handingOver) return;
             if (!paged) {
               view.scrollBy({ top: -viewportHeight() * 0.92, behavior: 'smooth' });
               return;
@@ -717,8 +734,14 @@ object ReaderScript {
           }
 
           function refresh() {
-            if (settleTimer) { window.clearTimeout(settleTimer); settleTimer = null; }
-            var keep = pendingOffset > 0 ? pendingOffset : (lastSentOffset > 0 ? lastSentOffset : 0);
+            if (handingOver) return;
+            if (gesture || scrollGesture) {
+              scheduleRefresh();
+              return;
+            }
+            var keep = pendingOffset > 0 ? pendingOffset
+              : (settleTimer === null && lastSentOffset > 0 ? lastSentOffset : 0);
+            stopSettling();
             var ratio = 0;
             if (!paged && view.scrollHeight > viewportHeight()) {
               ratio = view.scrollTop / Math.max(1, view.scrollHeight - viewportHeight());
@@ -742,18 +765,17 @@ object ReaderScript {
           }
 
           function cancelGesture() {
+            if (handingOver) return;
+            var draggedPage = gesture && gesture.moved;
+            var edge = scrollGesture && scrollGesture.edge;
             gesture = null;
             scrollGesture = null;
-            pulling = false;
-            pull = 0;
-            hideEdges();
-            if (settleTimer) { window.clearTimeout(settleTimer); settleTimer = null; }
-            if (paged) {
-              applyPosition(pageTop(page), false);
-            } else {
-              content.style.transition = 'none';
-              content.style.transform = 'none';
-            }
+            cancelDragFrame();
+            endPromptAt = 0;
+            startPromptAt = 0;
+            if (draggedPage || paged) goToPage(page, true);
+            if (edge) releaseEdge(edge);
+            else hideEdges();
           }
 
           function setNextChapter(title) {
@@ -855,134 +877,169 @@ object ReaderScript {
 
           function pointOf(event) {
             if (event.touches && event.touches.length === 1) return event.touches[0];
-            if (event.changedTouches && event.changedTouches.length >= 1) return event.changedTouches[0];
+            if (event.touches && event.touches.length > 1) return null;
+            if (event.changedTouches && event.changedTouches.length === 1) return event.changedTouches[0];
             return null;
           }
 
+          function paintDrag() {
+            dragFrame = null;
+            if (gesture && gesture.moved) {
+              translatePage(gesture.position);
+            } else if (scrollGesture && scrollGesture.edge) {
+              var current = scrollGesture;
+              var direction = current.edge === edgePrev ? 1 : -1;
+              // Starts close to one-to-one and resists gradually. The title gets its own
+              // full travel so it can be read before the chapter changes.
+              var distance = 52 * current.pull / (current.pull + 45);
+              content.style.transform = 'translate3d(0px, ' + (direction * distance) + 'px, 0px)';
+              applyEdge(current.edge, current.pull / pullThreshold);
+            }
+          }
+
+          function scheduleDragFrame() {
+            if (dragFrame === null) dragFrame = window.requestAnimationFrame(paintDrag);
+          }
+
+          function cancelDragFrame() {
+            if (dragFrame !== null) window.cancelAnimationFrame(dragFrame);
+            dragFrame = null;
+          }
+
+          function releaseEdge(edge) {
+            edgeMotion(edge, RELEASE_MS);
+            content.style.transition = 'transform ' + RELEASE_MS + 'ms' + MOTION_CURVE;
+            content.style.transform = 'translate3d(0px, 0px, 0px)';
+            applyEdge(edge, 0);
+          }
+
           view.addEventListener('touchstart', function (event) {
-            if (!ready) return;
+            if (!ready || handingOver) return;
             var point = pointOf(event);
-            if (!point) return;
+            if (!point) { cancelGesture(); return; }
             if (paged) {
               gesture = {
                 x: point.clientX,
                 y: point.clientY,
-                page: page,
                 time: Date.now(),
                 moved: false,
-                longPress: false
+                abandoned: false
               };
             } else {
+              var maxScroll = Math.max(0, view.scrollHeight - view.clientHeight);
               scrollGesture = {
                 x: point.clientX,
                 y: point.clientY,
                 time: Date.now(),
-                longPress: false
+                startTop: Math.max(0, Math.min(maxScroll, view.scrollTop)),
+                maxScroll: maxScroll,
+                moved: false,
+                abandoned: false,
+                edge: null,
+                beyond: 0,
+                pull: 0
               };
             }
           }, { passive: true });
 
           view.addEventListener('touchmove', function (event) {
             var point = pointOf(event);
-            if (!point) return;
+            if (!point || handingOver) return;
             if (paged) {
-              if (!gesture) return;
+              if (!gesture || gesture.abandoned) return;
               var dx = point.clientX - gesture.x;
               var dy = point.clientY - gesture.y;
-              if (Date.now() - gesture.time > 320) { gesture.longPress = true; return; }
               if (!gesture.moved) {
-                if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
+                if (Date.now() - gesture.time > 320) { gesture.abandoned = true; return; }
+                if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+                gesture.base = interruptTurn();
                 gesture.moved = true;
               }
-              event.preventDefault();
-              content.classList.add('lr-turning');
-              var base = gesture.page * stride;
-              applyPosition(Math.max(0, Math.min((pages - 1) * stride, base - dx)), false);
+              if (event.cancelable !== false) event.preventDefault();
+              var limit = (pages - 1) * stride;
+              var position = gesture.base - dx;
+              // A short resisted nudge gives feedback at either end without showing a blank page.
+              if (position < 0) position = -Math.min(36, -position * 0.2);
+              if (position > limit) position = limit + Math.min(36, (position - limit) * 0.2);
+              gesture.position = position;
+              scheduleDragFrame();
               return;
             }
-            if (!scrollGesture) return;
-            var deltaY = point.clientY - scrollGesture.y;
-            // Only a deliberate press-and-hold is a long press (text selection).
-            if (Date.now() - scrollGesture.time > 700) { scrollGesture.longPress = true; return; }
-            var maxScroll = Math.max(0, view.scrollHeight - view.clientHeight);
-            // "At the end" is judged while the finger moves, not only at touch down: reaching the
-            // bottom during the drag and then pulling on has to work, otherwise all the reader ever
-            // sees is the native rubber band springing back.
-            if (deltaY < 0 && hasNext && view.scrollTop >= maxScroll - BOTTOM_SLACK) {
-              // Pulling past the last line: the next chapter's label slides up from the bottom
-              // edge. The chapter changes only once that label is completely on screen.
-              pull = Math.max(0, -deltaY);
-              pulling = 'next';
-              event.preventDefault();
-              content.style.transition = 'none';
-              content.style.transform = 'translate3d(0px, ' + (-pull * 0.45) + 'px, 0px)';
-              var nextProgress = edgeProgress(pull, edgeNext);
-              applyEdge(edgeNext, nextProgress);
-              if (nextProgress >= EDGE_REVEAL) {
-                handOver(edgeNext, reportEnd);
-              }
-              return;
+
+            var current = scrollGesture;
+            if (!current || current.abandoned) return;
+            var deltaY = point.clientY - current.y;
+            if (!current.moved) {
+              if (Date.now() - current.time > 700) { current.abandoned = true; return; }
+              if (Math.abs(deltaY) < 6 || Math.abs(deltaY) < Math.abs(point.clientX - current.x)) return;
+              current.moved = true;
             }
-            if (deltaY > 0 && hasPrev && view.scrollTop <= BOTTOM_SLACK) {
-              // Mirror image at the top of the chapter: the previous chapter's label drops in.
-              pull = Math.max(0, deltaY);
-              pulling = 'previous';
-              event.preventDefault();
-              content.style.transition = 'none';
-              content.style.transform = 'translate3d(0px, ' + (pull * 0.45) + 'px, 0px)';
-              var previousProgress = edgeProgress(pull, edgePrev);
-              applyEdge(edgePrev, previousProgress);
-              if (previousProgress >= EDGE_REVEAL) {
-                handOver(edgePrev, reportStart);
+            if (!current.edge) {
+              var top = view.scrollTop;
+              if (deltaY < 0 && hasNext && top >= current.maxScroll - BOTTOM_SLACK) {
+                current.edge = edgeNext;
+              } else if (deltaY > 0 && hasPrev && top <= BOTTOM_SLACK) {
+                current.edge = edgePrev;
+              } else {
+                return;
               }
+              edgeMotion(current.edge, 0);
+              content.style.transition = 'none';
             }
+            if (event.cancelable !== false) event.preventDefault();
+            var beyond = current.edge === edgePrev
+              ? deltaY - (current.startTop > BOTTOM_SLACK ? current.startTop : 0)
+              : -deltaY - (current.maxScroll - current.startTop > BOTTOM_SLACK
+                ? current.maxScroll - current.startTop : 0);
+            beyond = Math.max(0, beyond);
+            // Discard excess travel past the fully revealed title. Keep just a few pixels
+            // of tolerance for a finger jittering at release so retreat starts promptly.
+            current.pull = Math.max(0, Math.min(pullThreshold + 8, current.pull + beyond - current.beyond));
+            current.beyond = beyond;
+            scheduleDragFrame();
           }, { passive: false });
 
           view.addEventListener('touchend', function (event) {
+            if (handingOver) return;
+            cancelDragFrame();
             if (paged) {
               var current = gesture;
               gesture = null;
-              content.classList.remove('lr-turning');
-              if (!current || current.longPress || !current.moved) return;
+              if (!current || !current.moved) return;
               var point = pointOf(event);
               var dx = point ? point.clientX - current.x : 0;
-              var threshold = Math.min(stride * 0.2, 72);
-              if (Math.abs(dx) < threshold) { goToPage(current.page, true); return; }
-              var direction = dx < 0 ? 1 : -1;
-              var target = current.page + direction;
+              var threshold = Math.min(stride * 0.18, 68);
+              var direction = Math.abs(dx) < threshold ? 0 : (dx < 0 ? 1 : -1);
+              var target = page + direction;
               if (target < 0 || target > pages - 1) {
-                goToPage(current.page, true);
-                if (target > pages - 1) {
-                  promptContinue();
-                } else {
-                  promptPrevious();
-                }
-                return;
+                if (direction > 0) promptContinue();
+                else if (hasPrev) promptPrevious();
+                else goToPage(page, true);
+              } else {
+                goToPage(target, true);
               }
-              goToPage(target, true);
               return;
             }
-            var scrollState = scrollGesture;
+            var currentScroll = scrollGesture;
             scrollGesture = null;
-            if (!scrollState || !pulling) return;
-            var direction = pulling;
-            pulling = false;
-            var amount = pull;
-            pull = 0;
-            content.style.transition = 'transform 240ms cubic-bezier(0.22, 0.61, 0.36, 1)';
-            content.style.transform = 'translate3d(0px, 0px, 0px)';
-            hideEdges();
-            // Letting go before the label is fully revealed simply cancels the gesture; the
-            // chapter only changes when the reader really pulled the whole label into view.
-            void amount;
-            void direction;
+            if (!currentScroll || !currentScroll.edge) return;
+            var edge = currentScroll.edge;
+            // Confirm only on release. Pulling back above the threshold cancels, even if the
+            // title was fully revealed earlier during the same gesture.
+            if (currentScroll.pull >= pullThreshold) {
+              handOver(edge, edge === edgePrev ? reportStart : reportEnd);
+            } else {
+              releaseEdge(edge);
+            }
           }, { passive: true });
+
+          view.addEventListener('touchcancel', cancelGesture, { passive: true });
 
           // ------------------------------------------------------------ lifecycle
 
           var scrollTimer = null;
           view.addEventListener('scroll', function () {
-            if (!ready || paged) return;
+            if (!ready || paged || handingOver) return;
             if (scrollTimer) window.clearTimeout(scrollTimer);
             scrollTimer = window.setTimeout(function () {
               report();

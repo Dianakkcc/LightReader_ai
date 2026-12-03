@@ -263,8 +263,8 @@ fun ReflowableReaderView(
                     // Pictures are served by this app through shouldInterceptRequest, but to Blink
                     // they still look like network images: with network image loading disabled the
                     // renderer never issues the request, so every illustrated page - and every
-                    // cover page - came out blank. Interception is what keeps the reader offline,
-                    // and the app has no INTERNET permission at all.
+                    // cover page - came out blank. The virtual origin is intercepted locally,
+                    // while real network loads stay blocked even with LAN sync available.
                     setBlockNetworkImage(false)
                     setBlockNetworkLoads(true)
                     setCacheMode(WebSettings.LOAD_NO_CACHE)

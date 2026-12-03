@@ -29,10 +29,8 @@ object TextDecoding {
             if (charset != null) return decodeWith(bytes, 0, charset)
         }
         val detection = EncodingDetector.detect(bytes)
-        if (detection.charset == Charsets.UTF_8 || EncodingDetector.isValidUtf8(bytes)) {
-            return decodeWith(bytes, detection.bomLength, defaultCharset)
-        }
-        return decodeWith(bytes, detection.bomLength, detection.charset)
+        val charset = if (detection.charset == Charsets.UTF_8) defaultCharset else detection.charset
+        return decodeWith(bytes, detection.bomLength, charset)
     }
 
     private fun decodeWith(bytes: ByteArray, offset: Int, charset: Charset): String {

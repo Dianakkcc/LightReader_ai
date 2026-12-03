@@ -19,8 +19,11 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun find(id: Long): BookEntity?
 
-    @Query("SELECT * FROM books WHERE uri = :uri LIMIT 1")
+    @Query("SELECT * FROM books WHERE uri = :uri OR originalUri = :uri LIMIT 1")
     suspend fun findByUri(uri: String): BookEntity?
+
+    @Query("UPDATE books SET folderName = :folder WHERE id IN (:ids)")
+    suspend fun moveToFolder(ids: List<Long>, folder: String?)
 
     @Query("SELECT COUNT(*) FROM books")
     suspend fun count(): Int

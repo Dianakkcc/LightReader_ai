@@ -316,11 +316,15 @@ fun ReaderScreen(
                             startPage = state.pageIndex,
                             chapterTitleAt = { page -> state.comicChapterAtPage[page] },
                             background = palette.background,
-                            loadPage = { page, width, _ ->
-                                viewModel.loadPageBitmap(page, width, 0)
+                            loadPage = { page, width, height ->
+                                viewModel.loadPageBitmap(page, width, height)
                             },
                             pageAspect = rememberComicAspect,
-                            onVisiblePage = rememberVisiblePageCallback,
+                            onVisiblePage = {},
+                            initialZoom = viewModel.currentLocation().zoom,
+                            initialScroll = viewModel.currentLocation().scrollY,
+                            jumpToken = state.comicJumpToken,
+                            onPosition = viewModel::onComicPosition,
                             onTapCenter = {
                                 if (panel != ReaderPanel.NONE) {
                                     closePanel()
@@ -634,7 +638,7 @@ internal fun ReaderPanelOverlay(
         )
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -689,7 +693,7 @@ private fun BarsOverlay(
 }
 
 @Composable
-private fun ReaderBottomBar(
+internal fun ReaderBottomBar(
     modifier: Modifier = Modifier,
     palette: com.lightreader.ui.theme.ReaderPalette,
     chapterLabel: String,
@@ -704,13 +708,17 @@ private fun ReaderBottomBar(
     onTheme: () -> Unit,
     onMore: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    MaterialTheme(colorScheme = colors.copy(surface = palette.surface, onSurface = palette.text,
+        onSurfaceVariant = palette.secondaryText, primary = palette.accent,
+        outline = palette.divider)) {
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(
-            topStart = 18.dp,
-            topEnd = 18.dp,
+            topStart = 8.dp,
+            topEnd = 8.dp,
         ),
     ) {
         Column(
@@ -782,6 +790,7 @@ private fun ReaderBottomBar(
             }
         }
     }
+}
 }
 
 @Composable

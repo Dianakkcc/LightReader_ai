@@ -192,8 +192,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setPalette(palette: com.lightreader.ui.theme.AppPalette) {
-        _state.update { it.copy(appPalette = palette) }
-        viewModelScope.launch { container.settingsStore.updatePalette(palette) }
+        _state.update { it.copy(appPalette = palette, appBackground = com.lightreader.ui.theme.BackgroundTone.DEFAULT) }
+        viewModelScope.launch {
+            container.settingsStore.updateBackground(com.lightreader.ui.theme.BackgroundTone.DEFAULT)
+            container.settingsStore.updatePalette(palette)
+        }
     }
 
     fun setBackground(tone: com.lightreader.ui.theme.BackgroundTone) {

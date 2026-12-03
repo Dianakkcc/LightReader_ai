@@ -43,13 +43,12 @@ class BookImporter(
         val failures = ArrayList<Result.Failure>()
 
         for (uri in uris) {
-            val source = runCatching { DocumentSource.from(context, uri) }.getOrNull()
+            var source = runCatching { DocumentSource.from(context, uri) }.getOrNull()
             if (source == null) {
                 failures.add(Result.Failure(uri.lastPathSegment ?: "?", "无法读取文件信息"))
                 continue
             }
             try {
-                persistPermission(uri)
                 if (bookDao.findByUri(source.uri) != null) {
                     duplicates++
                     continue
@@ -60,6 +59,13 @@ class BookImporter(
                     continue
                 }
 
+                if (!persistPermission(uri)) {
+                    val directory = java.io.File(context.filesDir, "imported/${java.util.UUID.randomUUID()}")
+                    check(directory.mkdirs()) { "无法创建导入目录" }
+                    val local = java.io.File(directory, "book")
+                    source.openInput(context).use { input -> local.outputStream().use { input.copyTo(it) } }
+                    source = source.copy(uri = Uri.fromFile(local).toString(), sizeBytes = local.length())
+                }
                 var title = source.displayName.substringBeforeLast('.').ifBlank { source.displayName }
                 var author: String? = null
                 var coverBytes: ByteArray? = null
@@ -82,6 +88,7 @@ class BookImporter(
                 val id = bookDao.insert(
                     BookEntity(
                         uri = source.uri,
+                        originalUri = uri.toString(),
                         fileName = source.displayName,
                         title = title,
                         author = author,
@@ -122,13 +129,11 @@ class BookImporter(
         }.getOrDefault(false)
     }
 
-    private fun persistPermission(uri: Uri) {
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        }.onFailure { Logs.d("无法持久化权限（可能是临时授权）：${it.message}") }
+    private fun persistPermission(uri: Uri): Boolean {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
+        return runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            true
+        }.getOrDefault(false)
     }
 }

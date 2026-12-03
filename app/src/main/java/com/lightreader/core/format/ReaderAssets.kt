@@ -3,7 +3,7 @@ package com.lightreader.core.format
 /**
  * All resources referenced by generated chapter HTML go through this virtual host; the WebView
  * client intercepts them and serves bytes from the book archive or from app private storage.
- * Nothing is ever fetched from the network (the app has no INTERNET permission).
+ * The reader WebView blocks network loads.
  */
 object ReaderAssets {
     const val HOST = "reader.local"

@@ -115,20 +115,24 @@ object ReaderCss {
                 }
                 /* Chapter boundary labels: plain text with a soft gradient towards the page, no
                    panel, no border, no plate - the label has to read as part of the page. They are
-                   pulled in from the edge the reader drags towards and the chapter only changes
-                   once the label is completely on screen. Only transform/opacity animate, so the
+                   pulled in from their own edge and confirm on release when fully revealed. Only transform/opacity animate, so the
                    gesture stays on the compositor. */
                 .lr-edge {
                     position: fixed;
                     left: 0;
                     right: 0;
                     height: 84px;
+                    box-sizing: border-box;
+                    padding: 0 24px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
                     font-size: 15px;
                     font-weight: 500;
-                    letter-spacing: 0.14em;
+                    letter-spacing: 0.08em;
+                    line-height: 1.45;
+                    text-align: center;
+                    overflow-wrap: anywhere;
                     opacity: 0;
                     pointer-events: none;
                     will-change: transform, opacity;

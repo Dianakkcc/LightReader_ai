@@ -1,6 +1,6 @@
 # 发布核对
 
-1. 版本号与 CHANGELOG 一致；本版 2.9.0 / 35，不与历史独立分支2.8.2混用。
+1. 校对 CHANGELOG、Gradle 和 APK 中的版本号，并确认 versionCode 高于上一版正式安装包。
 2. 配置四项 LR_KEYSTORE_PATH / LR_KEYSTORE_PASSWORD / LR_KEY_ALIAS / LR_KEY_PASSWORD，使用已保存的专用发布密钥。不要每个版本生成新证书。
 3. 执行 `:app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:compileDebugAndroidTestKotlin`；lint 错误必须修复，不生成新 baseline 掩盖错误。
 4. `apksigner verify --verbose --print-certs` 应通过，证书为已公布指纹，不能是 Android Debug。再检查实际包名、版本、权限与 zipalign。

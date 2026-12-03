@@ -16,6 +16,7 @@ import com.lightreader.core.model.Book
 import com.lightreader.core.model.OpenedDocument
 import com.lightreader.core.util.ImageLoader
 import com.lightreader.core.util.BitmapCache
+import com.lightreader.core.sync.NearbyLibrarySync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -99,6 +100,10 @@ class AppContainer(
         database = database,
         settingsStore = settingsStore,
     )
+
+    internal val nearbyLibrarySync by lazy {
+        NearbyLibrarySync(applicationContext, workspace, database, parserRegistry, coverStore)
+    }
 
     /** Opens a book for reading; the caller owns the returned document and must close it. */
     suspend fun openDocument(book: Book): OpenedDocument {

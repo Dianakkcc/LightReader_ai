@@ -8,6 +8,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
@@ -109,26 +115,27 @@ fun LightReaderTheme(
     content: @Composable () -> Unit,
 ) {
     val colorScheme = appColorScheme(palette, darkTheme).withBackgroundTone(background)
-    val base = if (systemFontScale == 1f) Typography() else Typography().scale(systemFontScale)
-    // 静奢: serif headings, tighter leading, generously rounded surfaces - the same content, a
-    // completely different voice.
-    val typography = if (style == ThemeStyle.ATELIER) {
-        base.copy(
-            headlineSmall = base.headlineSmall.copy(
-                fontFamily = FontFamily.Serif,
-                letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
-            ),
-            titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Serif),
-            titleMedium = base.titleMedium.copy(fontFamily = FontFamily.Serif),
-            titleSmall = base.titleSmall.copy(
-                fontFamily = FontFamily.Serif,
-                letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
-            ),
-        )
-    } else {
-        base
+    // sp 已经遵循系统字号；不再二次乘 fontScale。中文标题复用随包宋体，异步加载一次。
+    val appContext = LocalContext.current.applicationContext
+    val editorialFont by produceState<FontFamily>(FontFamily.Serif) {
+        value = withContext(Dispatchers.IO) { EditorialTypeface.family(appContext) }
     }
-    val shapes = if (style == ThemeStyle.ATELIER) AtelierShapes else Shapes()
+    val base = Typography()
+    val typography = base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = editorialFont, fontSize = 52.sp, lineHeight = 62.sp, letterSpacing = (-2).sp),
+        displayMedium = base.displayMedium.copy(fontFamily = editorialFont, fontSize = 42.sp, lineHeight = 54.sp),
+        displaySmall = base.displaySmall.copy(fontFamily = editorialFont, fontSize = 34.sp, lineHeight = 44.sp),
+        headlineLarge = base.headlineLarge.copy(fontFamily = editorialFont, fontSize = 32.sp, lineHeight = 42.sp),
+        headlineMedium = base.headlineMedium.copy(fontFamily = editorialFont, fontSize = 28.sp, lineHeight = 38.sp),
+        headlineSmall = base.headlineSmall.copy(fontFamily = editorialFont, fontSize = 24.sp, lineHeight = 34.sp),
+        titleLarge = base.titleLarge.copy(fontFamily = editorialFont, fontSize = 21.sp, lineHeight = 30.sp),
+        titleMedium = base.titleMedium.copy(fontFamily = editorialFont, fontSize = 17.sp, lineHeight = 26.sp),
+        titleSmall = base.titleSmall.copy(fontFamily = editorialFont, fontSize = 15.sp, lineHeight = 23.sp),
+        bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 22.sp),
+        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp),
+        labelSmall = base.labelSmall.copy(fontSize = 10.sp, lineHeight = 16.sp, letterSpacing = 0.8.sp),
+    )
+    val shapes = AtelierShapes
 
     val view = LocalView.current
     val context = LocalContext.current
@@ -143,7 +150,7 @@ fun LightReaderTheme(
         }
     }
 
-    CompositionLocalProvider(LocalAppIcons provides ThemeStyle.iconsFor(style)) {
+    CompositionLocalProvider(LocalAppPalette provides palette, LocalAppIcons provides ThemeStyle.iconsFor(style)) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
@@ -165,4 +172,15 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
     is Activity -> this
     is android.content.ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** 仅缓存字体对象，不持有 Activity；正文和封面没有重复内置字体文件。 */
+private object EditorialTypeface {
+    @Volatile private var cached: FontFamily? = null
+    @Synchronized fun family(context: android.content.Context): FontFamily {
+        cached?.let { return it }
+        return runCatching {
+            FontFamily(android.graphics.Typeface.createFromAsset(context.assets, "fonts/NotoSerifSC-Regular.otf"))
+        }.getOrDefault(FontFamily.Serif).also { cached = it }
+    }
 }

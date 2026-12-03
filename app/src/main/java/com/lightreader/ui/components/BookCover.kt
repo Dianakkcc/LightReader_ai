@@ -1,6 +1,12 @@
 package com.lightreader.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.lightreader.core.model.Book
 import com.lightreader.core.util.ImageLoader
 
@@ -47,7 +54,7 @@ fun BookCover(
     book: Book,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
-    cornerRadius: Int = 12,
+    cornerRadius: Int = 3,
 ) {
     val coverUri = book.coverPath?.let { "file://$it" }
     var coverSize by remember { mutableStateOf(IntSize.Zero) }
@@ -60,9 +67,12 @@ fun BookCover(
             value = coverUri?.let { uri -> imageLoader.load(uri, width, height, lowMemory = true) }
         }
     }
-    val brush = remember(book.title) { placeholderBrush(book) }
+    val selectedPalette = com.lightreader.ui.theme.LocalAppPalette.current
+    val colors = remember(book.title, selectedPalette) { bindingColors(book, selectedPalette) }
+    val brush = Brush.linearGradient(listOf(colors.first, colors.first))
     Box(
         modifier = modifier
+            .clearAndSetSemantics { }
             .onSizeChanged { coverSize = it }
             .clip(RoundedCornerShape(cornerRadius.dp))
             .background(brush)
@@ -82,49 +92,52 @@ fun BookCover(
                 contentScale = ContentScale.Crop,
             )
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = book.title.take(20),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = book.format.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 9.sp,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val ink = colors.second
+                val coverWidth = maxWidth
+                Canvas(Modifier.fillMaxSize()) {
+                    val mode = Math.floorMod(book.title.hashCode(), 3)
+                    val w = size.width; val h = size.height
+                    drawLine(ink.copy(alpha = .28f), Offset(w * .055f, 0f), Offset(w * .055f, h), w * .006f)
+                    if (mode == 0) {
+                        drawCircle(ink.copy(alpha = .12f), w * .48f, Offset(w * .83f, h * .57f))
+                        repeat(5) { n -> drawCircle(ink.copy(alpha = .38f), w * (.15f + n * .055f), Offset(w * .64f, h * .62f), style = Stroke(w * .004f)) }
+                    } else if (mode == 1) {
+                        repeat(6) { n -> drawLine(ink.copy(alpha = .4f), Offset(w * (.2f + n * .11f), h * .35f), Offset(w * (.08f + n * .11f), h * .76f), w * .025f) }
+                        drawCircle(ink.copy(alpha = .8f), w * .12f, Offset(w * .74f, h * .35f))
+                    } else {
+                        drawRect(ink.copy(alpha = .15f), Offset(w * .2f, h * .42f), androidx.compose.ui.geometry.Size(w * .62f, h * .28f))
+                        drawArc(ink.copy(alpha = .8f), 180f, 180f, true, Offset(w * .2f, h * .27f), androidx.compose.ui.geometry.Size(w * .62f, h * .42f))
+                        repeat(6) { n -> drawLine(ink.copy(alpha = .45f), Offset(w * .2f, h * (.48f + n * .035f)), Offset(w * .82f, h * (.48f + n * .035f)), w * .003f) }
+                    }
+                    drawLine(ink.copy(alpha = .5f), Offset(w * .14f, h * .86f), Offset(w * .86f, h * .86f), w * .003f)
+                }
+                Column(Modifier.fillMaxSize().padding(horizontal = maxWidth * .14f, vertical = maxHeight * .08f)) {
+                    Text(book.title, color = ink, style = MaterialTheme.typography.titleLarge,
+                        fontSize = (coverWidth.value * .13f).coerceIn(11f, 25f).sp,
+                        lineHeight = (coverWidth.value * .18f).coerceIn(15f, 34f).sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.weight(1f))
+                    Text(book.format.displayName.uppercase(), color = ink, fontSize = 8.sp, letterSpacing = 2.sp)
+                }
             }
         }
     }
 }
 
-private fun placeholderBrush(book: Book): Brush {
-    // Morandi gradients: dusty, low saturation, never competing with the text.
-    val palettes = listOf(
-        Color(0xFF9AA8B2) to Color(0xFF7C8A94),
-        Color(0xFFA3AFA0) to Color(0xFF86927F),
-        Color(0xFFB0A6AE) to Color(0xFF8E858D),
-        Color(0xFFBFB0A0) to Color(0xFF97897A),
-        Color(0xFF9BAEB0) to Color(0xFF7C8E90),
-        Color(0xFFB3A79C) to Color(0xFF8F8478),
+private fun bindingColors(book: Book, theme: com.lightreader.ui.theme.AppPalette): Pair<Color, Color> {
+    if (theme in listOf(com.lightreader.ui.theme.AppPalette.DOPAMINE, com.lightreader.ui.theme.AppPalette.MORANDI, com.lightreader.ui.theme.AppPalette.ABYSS)) {
+        val swatches = com.lightreader.ui.theme.paletteSwatches(theme)
+        val index = Math.floorMod(book.title.hashCode(), swatches.size)
+        return swatches[index] to if (index == 0 && theme != com.lightreader.ui.theme.AppPalette.DOPAMINE) Color(0xFFFFF7E8) else Color(0xFF252A30)
+    }
+    val palette = listOf(
+        Color(0xFFE8DAB8) to Color(0xFF293D3B),
+        Color(0xFF9E4D3F) to Color(0xFFF9EEDB),
+        Color(0xFF293F4C) to Color(0xFFECE1C6),
+        Color(0xFFC9CFAD) to Color(0xFF3C4B3C),
+        Color(0xFFDFC0AB) to Color(0xFF5A3D37),
+        Color(0xFFE4E0D5) to Color(0xFF3A4146),
     )
-    val index = Math.floorMod(book.title.hashCode(), palettes.size)
-    val (start, end) = palettes[index]
-    return Brush.linearGradient(
-        colors = listOf(start, end),
-        start = Offset.Zero,
-        end = Offset.Infinite,
-    )
+    return palette[Math.floorMod(book.title.hashCode(), palette.size)]
 }

@@ -112,11 +112,13 @@ fun LibraryScreen(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var filterVisible by remember { mutableStateOf(false) }
     var searchVisible by remember { mutableStateOf(false) }
     var sortMenuVisible by remember { mutableStateOf(false) }
     var overflowVisible by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<Book?>(null) }
     var removeCandidate by remember { mutableStateOf<Book?>(null) }
+    var moveCandidate by remember { mutableStateOf<Book?>(null) }
     var deleteCandidate by remember { mutableStateOf<Book?>(null) }
 
     val picker = rememberLauncherForActivityResult(
@@ -145,7 +147,7 @@ fun LibraryScreen(
                         // squeezed against the clock and the buttons in that strip never received a
                         // touch (the status bar swallows them).
                         .statusBarsPadding()
-                        .padding(start = 22.dp, end = 12.dp, top = 18.dp, bottom = 6.dp),
+                        .padding(start = 22.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.palette == com.lightreader.ui.theme.AppPalette.JIARAN) {
@@ -153,29 +155,9 @@ fun LibraryScreen(
                         Spacer(Modifier.width(6.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = AppStrings.get(R.string.settings_library),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        val shelfBooks = state.shelfBooks
-                        Text(
-                            text = if (shelfBooks.isEmpty()) {
-                                if (state.shelf == ShelfKind.COMIC) {
-                                    AppStrings.get(R.string.ui_no_comics_yet_2)
-                                } else {
-                                    AppStrings.get(R.string.ui_no_books_imported_yet_3)
-                                }
-                            } else {
-                                val unit = if (state.shelf == ShelfKind.COMIC) AppStrings.get(R.string.ui_comics_4) else AppStrings.get(R.string.ui_books_5)
-                                "${shelfBooks.size} $unit · " +
-                                    Formatters.relativeTime(
-                                        shelfBooks.maxOfOrNull { it.lastOpenedAt ?: it.addedAt },
-                                    )
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Text(AppStrings.get(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                        Text("LIGHTREADER / " + AppStrings.get(R.string.gallery_library), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = {
                         searchVisible = !searchVisible
@@ -265,26 +247,12 @@ fun LibraryScreen(
                 // 书籍 / 漫画: two shelves, one switch at the very top. Text formats land on the
                 // book shelf, comic archives on the comic shelf, and anything ambiguous (PDF,
                 // images, a picture heavy EPUB) can be moved by hand from the long press menu.
-                ShelfKindSwitch(
-                    shelf = state.shelf,
-                    countOf = state::countOn,
-                    onChange = viewModel::setShelf,
-                    modifier = Modifier.padding(start = 20.dp, top = 2.dp, bottom = 6.dp),
-                )
-                if (state.layout == LibraryLayout.GRID) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (state.shelf == ShelfKind.COMIC) AppStrings.get(R.string.ui_comic_display_15) else AppStrings.get(R.string.ui_book_display_16),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ColumnCountMenu(state.selectedColumns, viewModel::setColumns)
-                    }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ShelfKindSwitch(state.shelf, state::countOn, viewModel::setShelf, Modifier.weight(1f))
+                    TextButton(onClick = { filterVisible = !filterVisible }) { Text(state.formatFilter?.displayName ?: AppStrings.get(R.string.gallery_filter)) }
+                    if (state.layout == LibraryLayout.GRID) ColumnCountMenu(state.selectedColumns, viewModel::setColumns)
                 }
+                FolderControls(state, viewModel)
                 if (searchVisible) {
                     OutlinedTextField(
                         value = state.query,
@@ -300,7 +268,7 @@ fun LibraryScreen(
                 val formats = remember(state.shelfBooks) {
                     state.shelfBooks.map { it.format }.distinct().sortedBy { it.displayName }
                 }
-                if (formats.isNotEmpty()) {
+                if (formats.isNotEmpty() && filterVisible) {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -327,8 +295,9 @@ fun LibraryScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { picker.launch(importMimeTypes) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(6.dp),
                 // The extended FAB reads as a bare "Button" to accessibility services otherwise:
                 // its label is not exposed in the merged semantics, so the icon carries the name.
                 icon = { Icon(LocalAppIcons.current.add, contentDescription = AppStrings.get(R.string.library_import)) },
@@ -369,8 +338,8 @@ fun LibraryScreen(
                 )
 
                 state.filtered.isEmpty() -> EmptyState(
-                    title = AppStrings.get(R.string.library_no_match),
-                    message = AppStrings.get(R.string.ui_try_other_keywords_or_clear_the_filters_25),
+                    title = AppStrings.get(if (state.selectedFolder != null && state.query.isBlank() && state.formatFilter == null) R.string.gallery_folder_empty else R.string.library_no_match),
+                    message = AppStrings.get(if (state.selectedFolder != null && state.query.isBlank() && state.formatFilter == null) R.string.gallery_folder_hint else R.string.ui_try_other_keywords_or_clear_the_filters_25),
                     modifier = Modifier.fillMaxSize(),
                     icon = {
                         Icon(
@@ -391,6 +360,14 @@ fun LibraryScreen(
                 )
             }
         }
+    }
+
+    moveCandidate?.let { book ->
+        MoveToFolderDialog(
+            folders = state.folders,
+            onDismiss = { moveCandidate = null },
+            onSelect = { folder -> viewModel.moveBooks(listOf(book.id), folder); moveCandidate = null },
+        )
     }
 
     actionsFor?.let { book ->
@@ -414,6 +391,10 @@ fun LibraryScreen(
                         actionsFor = null
                         onOpenBook(book.id)
                     },
+                )
+                ListItem(
+                    headlineContent = { Text(AppStrings.get(R.string.folder_move)) },
+                    modifier = Modifier.clickable { actionsFor = null; moveCandidate = book },
                 )
                 val otherShelf = if (book.shelfKind == ShelfKind.COMIC) ShelfKind.BOOK else ShelfKind.COMIC
                 ListItem(
@@ -509,10 +490,12 @@ private fun LibraryContent(
     onLayoutChange: (LibraryLayout) -> Unit,
     onLongPress: (Book) -> Unit,
 ) {
-    val books = remember(state.books, state.shelf, state.query, state.formatFilter, state.sort) {
+    val books = remember(state.books, state.shelf, state.query, state.formatFilter, state.sort, state.selectedFolder) {
         state.filtered
     }
-    val continuing = remember(state.books, state.shelf) { state.recent.firstOrNull() }
+    val continuing = remember(state.books, state.shelf, state.selectedFolder) {
+        if (state.selectedFolder == null) state.recent.firstOrNull() else null
+    }
 
     Surface(
         color = androidx.compose.ui.graphics.Color.Transparent,
@@ -541,6 +524,11 @@ private fun LibraryContent(
                     horizontalArrangement = Arrangement.spacedBy(if (columns >= 3) 8.dp else 18.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
                 ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        com.lightreader.ui.components.GalleryHeading(
+                            AppStrings.get(if (state.shelf == ShelfKind.COMIC) R.string.gallery_comic_tagline else R.string.gallery_tagline),
+                            "${books.size.toString().padStart(2, '0')} / " + AppStrings.get(R.string.gallery_collection))
+                    }
                     if (continuing != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             ContinueReadingCard(
@@ -552,7 +540,7 @@ private fun LibraryContent(
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         SectionRow(
-                            title = if (state.shelf == ShelfKind.COMIC) AppStrings.get(R.string.ui_all_comics_43) else AppStrings.get(R.string.section_all),
+                            title = state.selectedFolder?.ifEmpty { AppStrings.get(R.string.folder_unfiled) } ?: if (state.shelf == ShelfKind.COMIC) AppStrings.get(R.string.ui_all_comics_43) else AppStrings.get(R.string.section_all),
                             layout = state.layout,
                             onLayoutChange = onLayoutChange,
                         )
@@ -571,6 +559,9 @@ private fun LibraryContent(
                 }
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 104.dp)) {
+                    item { com.lightreader.ui.components.GalleryHeading(
+                        AppStrings.get(if (state.shelf == ShelfKind.COMIC) R.string.gallery_comic_tagline else R.string.gallery_tagline),
+                        "${books.size.toString().padStart(2, '0')} / " + AppStrings.get(R.string.gallery_collection), Modifier.padding(horizontal = 20.dp)) }
                     if (continuing != null) {
                         item {
                             ContinueReadingCard(
@@ -583,7 +574,7 @@ private fun LibraryContent(
                     }
                     item {
                         SectionRow(
-                            title = if (state.shelf == ShelfKind.COMIC) AppStrings.get(R.string.ui_all_comics_43) else AppStrings.get(R.string.section_all),
+                            title = state.selectedFolder?.ifEmpty { AppStrings.get(R.string.folder_unfiled) } ?: if (state.shelf == ShelfKind.COMIC) AppStrings.get(R.string.ui_all_comics_43) else AppStrings.get(R.string.section_all),
                             layout = state.layout,
                             onLayoutChange = onLayoutChange,
                             modifier = Modifier.padding(horizontal = 20.dp),
@@ -666,56 +657,19 @@ private fun ShelfKindSwitch(
     onChange: (ShelfKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        modifier = modifier,
-    ) {
-        Row(modifier = Modifier.padding(3.dp)) {
-            ShelfKind.entries.forEach { kind ->
-                val selected = kind == shelf
-                val count = countOf(kind)
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (selected) {
-                                MaterialTheme.colorScheme.surface
-                            } else {
-                                androidx.compose.ui.graphics.Color.Transparent
-                            },
-                        )
-                        .clickable { if (!selected) onChange(kind) }
-                        .semantics {
-                            contentDescription = AppStrings.get(R.string.ui_switch_to_50, kind.displayName)
-                            this.selected = selected
-                        }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = kind.displayName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    if (count > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = count.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outline
-                            },
-                        )
-                    }
+    Row(modifier) {
+        ShelfKind.entries.forEach { kind ->
+            val active = kind == shelf
+            Column(Modifier.clickable { onChange(kind) }.semantics {
+                contentDescription = AppStrings.get(R.string.ui_switch_to_50, kind.displayName)
+                selected = active
+            }.padding(horizontal = 10.dp)) {
+                Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(kind.displayName, style = MaterialTheme.typography.titleSmall,
+                        color = if(active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("  ${countOf(kind)}", style = MaterialTheme.typography.labelSmall)
                 }
+                Box(Modifier.width(34.dp).height(2.dp).background(if(active) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent))
             }
         }
     }
@@ -744,7 +698,7 @@ private fun LayoutSwitch(layout: LibraryLayout, onChange: (LibraryLayout) -> Uni
                             },
                         )
                         .clickable { onChange(value) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                 ) {
                     Icon(
                         imageVector = icon,
@@ -820,8 +774,10 @@ private fun ContinueReadingCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen),
@@ -836,7 +792,7 @@ private fun ContinueReadingCard(
                 modifier = Modifier
                     .width(58.dp)
                     .height(84.dp),
-                cornerRadius = 10,
+                cornerRadius = 2,
             )
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {

@@ -8,11 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [BookEntity::class, ProgressEntity::class, BookmarkEntity::class, FontEntity::class],
-    version = 3,
+    entities = [BookEntity::class, ProgressEntity::class, BookmarkEntity::class, FontEntity::class, FolderEntity::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
+
+    abstract fun folderDao(): FolderDao
 
     abstract fun bookDao(): BookDao
     abstract fun progressDao(): ProgressDao
@@ -43,12 +45,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE books ADD COLUMN folderName TEXT")
+                database.execSQL("ALTER TABLE books ADD COLUMN originalUri TEXT")
+                database.execSQL("CREATE TABLE IF NOT EXISTS folders (name TEXT NOT NULL PRIMARY KEY)")
+            }
+        }
+
         fun create(context: Context): AppDatabase = Room.databaseBuilder(
             context.applicationContext,
             AppDatabase::class.java,
             "lightreader.db",
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             // A missing migration must fail visibly instead of silently erasing the library.
             .build()
     }

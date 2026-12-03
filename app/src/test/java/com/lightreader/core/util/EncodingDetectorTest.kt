@@ -54,6 +54,26 @@ class EncodingDetectorTest {
     }
 
     @Test
+    fun `detects gb18030 when the sample splits a character`() {
+        val charset = Charset.forName("GB18030")
+        val text = "a" + "中文内容".repeat(16_500)
+        val raw = text.toByteArray(charset)
+        val detection = raw.inputStream().use(EncodingDetector::detectPrefix)
+
+        assertEquals(charset, detection.charset)
+        assertEquals(text, TextDecoding.decode(raw))
+    }
+
+    @Test
+    fun `detects utf8 when the sample splits a character`() {
+        val raw = "沿着河边散步".repeat(4_000).toByteArray(Charsets.UTF_8)
+        val (charset, stream) = EncodingDetector.detectStream(raw.inputStream())
+
+        assertEquals(Charsets.UTF_8, charset)
+        stream.use { org.junit.Assert.assertArrayEquals(raw, it.readBytes()) }
+    }
+
+    @Test
     fun `plain ascii stays utf8`() {
         val detection = EncodingDetector.detect("hello world".toByteArray())
         assertEquals(StandardCharsets.UTF_8, detection.charset)
